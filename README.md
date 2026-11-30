@@ -14,7 +14,7 @@ The latest installer is on the [Releases page](https://github.com/3xrewindz/nexi
 - **Installer:** `Nexium-Setup-1.0.0.exe`
 - **Platform:** Windows 10 / 11, 64-bit
 - **Size:** about 150 MB (the installer includes the local backend and PostgreSQL runtime)
-- **SHA-256:** `86e9bdba7d4a8e5bbc6bc594bfe28e38a2a88b5028690e7e9fc0b3b3dc5ed0c0`
+- **SHA-256:** `e7603308e662e53b5d448b6613fc7c059005f09e9ef0368741b3079b0386f8cf`
 
 The installer is not code-signed. Windows SmartScreen may show a warning; choose
 **More info → Run anyway** only if you downloaded it from this repository's Releases page.
