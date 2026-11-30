@@ -104,6 +104,11 @@ function loadConfig() {
   try {
     const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
     const merged = { ...DEFAULT_CONFIG, ...cfg };
+    // Existing installs kept serverMode "host" from the local-only build. A
+    // configured remote game API means this install must use the shared VPS /
+    // Neon account system instead of starting a second local backend. An
+    // explicit empty gameApiBase remains the opt-in local-only mode.
+    if (String(merged.gameApiBase || "").trim()) merged.serverMode = "join";
     // Older installs have an empty updateUrl. Move them to the signed public
     // release feed without overwriting an operator's explicit override.
     if (!merged.updateUrl) merged.updateUrl = DEFAULT_CONFIG.updateUrl;
@@ -126,6 +131,11 @@ function loadConfig() {
 
 function getBackendBase() {
   const cfg = loadConfig();
+  if (cfg.gameApiBase) {
+    let remote = String(cfg.gameApiBase).trim();
+    if (!remote.startsWith("http")) remote = `http://${remote}`;
+    return remote.replace(/\/$/, "");
+  }
   if (cfg.serverMode === "join" && cfg.backendHost) {
     let h = String(cfg.backendHost).trim();
     if (!h.startsWith("http")) h = `http://${h}`;
@@ -136,7 +146,11 @@ function getBackendBase() {
 
 function shouldRunLocalBackend() {
   const cfg = loadConfig();
-  return cfg.serverMode !== "join" && cfg.autoStartBackend !== false;
+  return (
+    cfg.serverMode !== "join" &&
+    cfg.autoStartBackend !== false &&
+    !String(cfg.gameApiBase || "").trim()
+  );
 }
 
 function getLanIp() {
