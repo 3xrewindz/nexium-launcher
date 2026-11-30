@@ -11,17 +11,17 @@ Nexium backend and game services, and launches the game.
 
 The latest installer is on the [Releases page](https://github.com/3xrewindz/nexium-launcher/releases/latest).
 
-- **Installer:** `Nexium-Setup-1.0.2.exe`
+- **Installer:** `Nexium-Setup-1.0.3.exe`
 - **Platform:** Windows 10 / 11, 64-bit
 - **Size:** about 150 MB (the installer includes the local backend and PostgreSQL runtime)
-- **SHA-256:** `a7bf68426cb5e75a804241362e3d82151bb69fad5929f17ae9c047971a8b488b`
+- **SHA-256:** `814fbaa3360ebc6839989a11a4cc435969b16efc74cc2054f535d010e7408d66`
 
 The installer is not code-signed. Windows SmartScreen may show a warning; choose
 **More info → Run anyway** only if you downloaded it from this repository's Releases page.
 
 ## Install
 
-1. Download `Nexium-Setup-1.0.2.exe` from Releases.
+1. Download `Nexium-Setup-1.0.3.exe` from Releases.
 2. Run the installer and choose an installation folder.
 3. Start **Nexium** from the Start menu or desktop shortcut.
 4. Sign in with Discord. The launcher opens Discord in your browser and returns to the app.
@@ -69,7 +69,7 @@ npm run dist
 
 `npm run dist` runs `build/prepare-runtime.js`, which stages the compiled backend,
 migrations and the PostgreSQL runtime, then builds the NSIS installer into
-`release/Nexium-Setup-1.0.2.exe`.
+`release/Nexium-Setup-1.0.3.exe`.
 
 To run the launcher without packaging:
 

@@ -1,6 +1,6 @@
 {
   "name": "nexium",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Nexium desktop launcher with its local PostgreSQL backend.",
   "main": "main.js",
   "author": "Nexium",

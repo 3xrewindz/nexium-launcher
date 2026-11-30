@@ -296,9 +296,13 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
       return applySession(data, persist);
     } catch (error) {
       accessToken = null;
-      refreshToken = null;
-      user = null;
-      tokens.clear();
+      // A network outage or a VPS restart must not destroy a valid saved
+      // session. Only an explicit rejection means the account session is gone.
+      if (error.status === 401 || error.status === 403) {
+        refreshToken = null;
+        user = null;
+        tokens.clear();
+      }
       throw error;
     }
   }
