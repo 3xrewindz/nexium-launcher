@@ -66,6 +66,22 @@ const DEFAULT_CONFIG = {
   bubbleBuilds: false,
 };
 
+// Packaged builds are players, not server operators. They must always use the
+// official Nexium VPS; the bundled backend is only for an unpackaged developer
+// run or an explicit NEXIUM_ALLOW_LOCAL_BACKEND=1 troubleshooting session.
+const LOCAL_BACKEND_ALLOWED =
+  !app.isPackaged || process.env.NEXIUM_ALLOW_LOCAL_BACKEND === "1";
+const CENTRAL_GAME_API = String(
+  process.env.NEXIUM_GAME_API || DEFAULT_CONFIG.gameApiBase
+).replace(/\/$/, "");
+const CENTRAL_GAME_HOST = (() => {
+  try {
+    return new URL(CENTRAL_GAME_API).host;
+  } catch {
+    return DEFAULT_CONFIG.backendHost;
+  }
+})();
+
 function clampScale(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return 1;
@@ -108,8 +124,14 @@ function loadConfig() {
     // Existing installs kept serverMode "host" from the local-only build. A
     // configured remote game API means this install must use the shared VPS /
     // Neon account system instead of starting a second local backend. An
-    // explicit empty gameApiBase remains the opt-in local-only mode.
+    // explicit empty gameApiBase remains the opt-in local-only mode for a
+    // developer run, never for a packaged player install.
     if (String(merged.gameApiBase || "").trim()) merged.serverMode = "join";
+    if (!LOCAL_BACKEND_ALLOWED) {
+      merged.serverMode = "join";
+      merged.backendHost = CENTRAL_GAME_HOST;
+      merged.gameApiBase = CENTRAL_GAME_API;
+    }
     // Older installs have an empty updateUrl. Move them to the signed public
     // release feed without overwriting an operator's explicit override.
     if (!merged.updateUrl) merged.updateUrl = DEFAULT_CONFIG.updateUrl;
@@ -131,6 +153,7 @@ function loadConfig() {
 }
 
 function getBackendBase() {
+  if (!LOCAL_BACKEND_ALLOWED) return CENTRAL_GAME_API;
   const cfg = loadConfig();
   if (cfg.gameApiBase) {
     let remote = String(cfg.gameApiBase).trim();
@@ -146,6 +169,7 @@ function getBackendBase() {
 }
 
 function shouldRunLocalBackend() {
+  if (!LOCAL_BACKEND_ALLOWED) return false;
   const cfg = loadConfig();
   return (
     cfg.serverMode !== "join" &&
@@ -1344,6 +1368,7 @@ function ensureCerts() {
 }
 
 function getRedirectTargetIp() {
+  if (!LOCAL_BACKEND_ALLOWED) return CENTRAL_GAME_HOST.split(":")[0];
   const cfg = loadConfig();
   if (cfg.serverMode === "join" && cfg.backendHost) {
     const ip = String(cfg.backendHost).replace(/^https?:\/\//, "").split(":")[0].trim();

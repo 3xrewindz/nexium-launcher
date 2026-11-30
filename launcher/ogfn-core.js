@@ -189,6 +189,11 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
       process.env.NEXIUM_GAME_API ||
       cfg.gameApiBase ||
       (cfg.serverMode === "join" ? cfg.backendHost : "");
+    // A packaged player install never falls back to the embedded loopback
+    // stack, even if an old config file was saved without a backend host.
+    if (!configured && app.isPackaged) {
+      return normalizeBase(process.env.NEXIUM_GAME_API || DEFAULT_GAME_API);
+    }
     return normalizeBase(configured);
   }
 
