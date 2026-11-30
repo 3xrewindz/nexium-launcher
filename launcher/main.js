@@ -6,6 +6,7 @@ const https = require("https");
 const os = require("os");
 const { pathToFileURL } = require("url");
 const { spawn, exec } = require("child_process");
+const downloadCore = require("./download-core");
 
 const discordPresence = require("./discord-presence");
 const discordBotHost = require("./discord-bot-host");
@@ -17,7 +18,7 @@ const { buildGameLaunchArgs } = require("./auth-launch");
 const { ensureGameserver, stopGameserver } = require("./gameserver-host");
 const { isProcessRunning, isFortniteGameRunning } = require("./process-utils");
 const { createOgrnCore } = require("./ogfn-core");
-const { initAutoUpdate } = require("./auto-update");
+const { initAutoUpdate, bootstrap: bootstrapUpdate } = require("./auto-update");
 
 const CONFIG_PATH = path.join(app.getPath("userData"), "nexium-launcher.json");
 const CERT_DIR = path.join(app.getPath("userData"), "certs");
@@ -39,8 +40,13 @@ const DEFAULT_CONFIG = {
   tosAccepted: false,
   gamePath: "",
   autoStartBackend: true,
-  serverMode: "host",
-  backendHost: "127.0.0.1:3551",
+  // Production launcher instances use the persistent VPS game services,
+  // which share Neon with the website. Local-only mode remains available by
+  // explicitly setting gameApiBase to an empty string in the config.
+  serverMode: "join",
+  backendHost: "155.103.86.56:5555",
+  gameApiBase: "http://155.103.86.56:5555",
+  platformApiBase: "https://nexiumfn.vercel.app",
   extraArgs: "",
   versions: [],
   mods: {},
@@ -50,7 +56,7 @@ const DEFAULT_CONFIG = {
   discordAuthClientId: "1576592331346288811",
   // Public release feed. Example:
   // https://api.your-domain.com/api/v1/launcher/latest?channel=stable
-  updateUrl: "",
+  updateUrl: "https://nexiumfn.vercel.app/api/v1/launcher/latest?channel=stable",
   discordBot: true,
   discordInvite: "discord.gg/NexiumFN",
   shopWebhookUrl: "",
@@ -97,7 +103,11 @@ function legacyConfigPaths() {
 function loadConfig() {
   try {
     const cfg = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
-    return { ...DEFAULT_CONFIG, ...cfg };
+    const merged = { ...DEFAULT_CONFIG, ...cfg };
+    // Older installs have an empty updateUrl. Move them to the signed public
+    // release feed without overwriting an operator's explicit override.
+    if (!merged.updateUrl) merged.updateUrl = DEFAULT_CONFIG.updateUrl;
+    return merged;
   } catch {
     for (const legacy of legacyConfigPaths()) {
       if (!fs.existsSync(legacy)) continue;
@@ -266,10 +276,104 @@ function startGameWatch() {
   gameWatchTimer = setInterval(pollGameState, 3000);
 }
 
+const STARTUP_UPDATER = process.argv.includes("--updater");
+
+function launchNormalApp() {
+  const child = spawn(process.execPath, [], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: false,
+  });
+  child.unref();
+  app.quit();
+}
+
+function updaterPage() {
+  return `<!doctype html><html><head><meta charset="utf-8">
+  <style>
+  :root{color-scheme:dark}*{box-sizing:border-box}
+  body{margin:0;background:#0b0712;color:#f4efff;font-family:Segoe UI,Arial,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh}
+  .card{width:430px;padding:34px 36px;border:1px solid #39235b;border-radius:18px;background:linear-gradient(145deg,#171020,#0e0916);box-shadow:0 20px 60px #0008}
+  .brand{font-size:12px;letter-spacing:.28em;color:#a78bfa;font-weight:700}.title{font-size:24px;margin:10px 0 6px}
+  .status{min-height:22px;color:#b8aecb;font-size:14px;margin:14px 0}
+  .track{height:7px;border-radius:99px;background:#2a1d3c;overflow:hidden}.bar{height:100%;width:0;background:linear-gradient(90deg,#7c3aed,#c084fc);transition:width .2s}
+  .hint{font-size:12px;color:#776b8c;margin-top:16px;line-height:1.5}
+  </style></head><body><div class="card"><div class="brand">NEXIUM</div><div class="title">Nexium Launcher</div><div class="status" id="status">Checking for updates…</div><div class="track"><div class="bar" id="bar"></div></div><div class="hint">Your game files and settings are never touched by a launcher update.</div></div></body></html>`;
+}
+
+async function runStartupUpdater() {
+  const updaterWindow = new BrowserWindow({
+    width: 500,
+    height: 300,
+    resizable: false,
+    frame: false,
+    show: true,
+    backgroundColor: "#0b0712",
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  await updaterWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(updaterPage())}`);
+
+  const setStatus = (text, percent) => {
+    if (updaterWindow.isDestroyed()) return;
+    const safeText = JSON.stringify(String(text));
+    const safePercent = Math.max(0, Math.min(100, Number(percent) || 0));
+    updaterWindow.webContents
+      .executeJavaScript(
+        `(()=>{const s=document.getElementById("status");if(s)s.textContent=${safeText};const b=document.getElementById("bar");if(b)b.style.width="${safePercent}%";})()`
+      )
+      .catch(() => undefined);
+  };
+
+  for (;;) {
+    try {
+      const result = await bootstrapUpdate({
+        app,
+        feedUrl: process.env.NEXIUM_UPDATE_URL || loadConfig().updateUrl,
+        onStatus: (stage, data = {}) => {
+          if (stage === "checking") setStatus("Checking for the latest Nexium release…", 4);
+          if (stage === "downloading") {
+            setStatus(`Downloading Nexium ${data.version}… ${Math.round((data.percent || 0) * 100)}%`, (data.percent || 0) * 100);
+          }
+          if (stage === "installing") setStatus(`Installing Nexium ${data.version}…`, 100);
+        },
+      });
+      if (result.updated) {
+        setTimeout(() => app.quit(), 700);
+      } else {
+        launchNormalApp();
+      }
+      return;
+    } catch (error) {
+      const choice = await dialog.showMessageBox(updaterWindow, {
+        type: "error",
+        title: "Nexium update failed",
+        message: "The launcher update could not be installed.",
+        detail: `${error.message}\n\nNothing was replaced. You can retry or continue with the current version.`,
+        buttons: ["Retry", "Continue with current version"],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (choice.response === 1) {
+        launchNormalApp();
+        return;
+      }
+      setStatus("Retrying update check…", 4);
+    }
+  }
+}
+
 let ogfn = null;
 let quitting = false;
 app.whenReady().then(() => {
   if (process.platform === "win32") app.setAppUserModelId("com.nexium.launcher");
+  if (STARTUP_UPDATER && app.isPackaged) {
+    void runStartupUpdater().catch((error) => {
+      console.error("[update] Startup updater failed:", error);
+      launchNormalApp();
+    });
+    return;
+  }
 
   ogfn = createOgrnCore({
     app,
@@ -520,9 +624,10 @@ const BUILD_MANIFEST = {
 
   c2s1: ["https://fn-builds.repressoh.it/11.31.rar", "https://public.simplyblk.xyz/11.31.rar"],
   c2s2: [
-    // Fortnite 12.50 / CL-13137020. This mirror is the only host still serving
-    // the full archive; its TLS certificate lapsed in November 2026, which
-    // downloadToFile handles for this host only.
+    // Fortnite 12.50 / CL-13137020. FortForge serves the full 29.4 GB 7z
+    // archive (the direct URL has no extension; the downloader detects the
+    // 7z header and renames it before extraction).
+    "https://dl.fortforge.co.uk/download/df73ebda-c4be-4710-b46c-d3c2836ad7d6/build",
     "https://fn-builds.repressoh.it/12.50.zip",
   ],
   c2s3: ["https://fn-builds.repressoh.it/13.40.zip", "https://public.simplyblk.xyz/13.40.zip"],
@@ -667,156 +772,23 @@ async function resolveDownloadUrl(url) {
 }
 
 function downloadToFile(url, dest, seasonId, redirects = 0) {
-  return new Promise((resolve, reject) => {
-    if (redirects > 5) return reject(new Error("Too many redirects"));
-    const lib = url.startsWith("https") ? https : http;
-    const req = lib.get(
-      url,
-      {
-        headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-          Accept: "*/*",
-        },
-        // The 12.50 build mirror's certificate expired in November 2026. Relax
-        // verification for that host only so the archive can still install.
-        ...(url.startsWith("https://fn-builds.repressoh.it/") ? { rejectUnauthorized: false } : {}),
-      },
-      (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        res.resume();
-        return resolve(downloadToFile(new URL(res.headers.location, url).href, dest, seasonId, redirects + 1));
-      }
-      if (res.statusCode !== 200) {
-        res.resume();
-        return reject(new Error(`Server returned ${res.statusCode}`));
-      }
-
-      const total = parseInt(res.headers["content-length"] || "0", 10);
-      const file = fs.createWriteStream(dest);
+  return downloadCore.downloadToFile(url, dest, {
+    redirects,
+    onStart: ({ res, file }) => {
       const dl = activeDownloads.get(seasonId);
       if (dl) {
         dl.res = res;
         dl.file = file;
       }
-
-      let received = 0;
-      let lastEmit = 0;
-      let lastBytes = 0;
-      let lastDataAt = Date.now();
-      const stallMs = 45000;
-      const stallTimer = setInterval(() => {
-        if (Date.now() - lastDataAt < stallMs) return;
-        clearInterval(stallTimer);
-        try { req.destroy(); } catch { /* already closed */ }
-        try { file.close(); } catch { /* already closed */ }
-        reject(new Error("Download stalled — trying next mirror…"));
-      }, 5000);
-
-      const emitProgress = (force = false) => {
-        const now = Date.now();
-        if (!force && now - lastEmit < 500) return;
-        const speed = ((received - lastBytes) / ((now - lastEmit) / 1000)) || 0;
-        sendSeasonProgress(seasonId, {
-          phase: "downloading",
-          received,
-          total,
-          pct: total ? Math.round((received / total) * 100) : 0,
-          speedBps: Math.round(speed),
-        });
-        lastEmit = now;
-        lastBytes = received;
-      };
-
-      res.on("data", (chunk) => {
-        received += chunk.length;
-        lastDataAt = Date.now();
-        emitProgress();
-      });
-
-      res.pipe(file);
-      file.on("finish", () => {
-        clearInterval(stallTimer);
-        file.close(() => resolve({ received, total }));
-      });
-      file.on("error", (err) => {
-        clearInterval(stallTimer);
-        reject(err);
-      });
-      res.on("error", (err) => {
-        clearInterval(stallTimer);
-        reject(err);
-      });
-      res.on("aborted", () => {
-        clearInterval(stallTimer);
-        reject(new Error("Download cancelled"));
-      });
-      emitProgress(true);
-    });
-    req.on("error", (err) => reject(err));
-    req.setTimeout(120000, () => {
-      try { req.destroy(); } catch { /* already closed */ }
-      reject(new Error("Connection timed out — trying next mirror…"));
-    });
+    },
+    onProgress: (payload) => {
+      sendSeasonProgress(seasonId, { phase: "downloading", ...payload });
+    },
   });
 }
 
-function findSevenZip() {
-  return ["C:\\Program Files\\7-Zip\\7z.exe", "C:\\Program Files (x86)\\7-Zip\\7z.exe"].find(fs.existsSync);
-}
-
-function readFileHeader(filePath, len = 16) {
-  const fd = fs.openSync(filePath, "r");
-  const buf = Buffer.alloc(len);
-  fs.readSync(fd, buf, 0, len, 0);
-  fs.closeSync(fd);
-  return buf;
-}
-
-function detectArchiveExt(buf) {
-  if (buf.length >= 2 && buf[0] === 0x50 && buf[1] === 0x4b) return ".zip";
-  if (buf.length >= 4 && buf.toString("ascii", 0, 4) === "Rar!") return ".rar";
-  if (buf.length >= 6 && buf.toString("ascii", 0, 6) === "7z\xBC\xAF\x27\x1C") return ".7z";
-  const text = buf.toString("utf8", 0, Math.min(buf.length, 32)).trim().toLowerCase();
-  if (text.startsWith("<!doctype") || text.startsWith("<html") || text.startsWith("<")) return null;
-  return null;
-}
-
 function prepareDownloadedArchive(filePath) {
-  const stat = fs.statSync(filePath);
-  if (stat.size < 50 * 1024 * 1024) {
-    fs.rmSync(filePath, { force: true });
-    throw new Error("Download too small to be a full Fortnite build (mirror may be broken).");
-  }
-  const header = readFileHeader(filePath, 16);
-  const detected = detectArchiveExt(header);
-  if (!detected) {
-    fs.rmSync(filePath, { force: true });
-    throw new Error("Mirror returned a web page instead of a game archive.");
-  }
-  const current = path.extname(filePath).toLowerCase();
-  if (current !== detected) {
-    const fixed = filePath.slice(0, -current.length) + detected;
-    fs.renameSync(filePath, fixed);
-    return fixed;
-  }
-  return filePath;
-}
-
-function findExtractor(ext) {
-  const sevenZip = findSevenZip();
-  if (sevenZip) {
-    return {
-      cmd: sevenZip,
-      args: (src, dest) => ["x", "-y", `-o${dest.endsWith("\\") ? dest : `${dest}\\`}`, src],
-    };
-  }
-  if (ext === ".zip") {
-    return { cmd: "tar", args: (src, dest) => ["-xf", src, "-C", dest] };
-  }
-  const unrar = ["C:\\Program Files\\WinRAR\\UnRAR.exe", "C:\\Program Files (x86)\\WinRAR\\UnRAR.exe"].find(fs.existsSync);
-  if (unrar) return { cmd: unrar, args: (src, dest) => ["x", "-y", src, dest.endsWith("\\") ? dest : dest + "\\"] };
-  return null;
+  return downloadCore.prepareDownloadedArchive(filePath);
 }
 
 function archiveExtForUrl(url, season) {
@@ -829,31 +801,12 @@ function archiveExtForUrl(url, season) {
 }
 
 function extractArchive(archivePath, destDir, seasonId) {
-  return new Promise((resolve, reject) => {
-    sendSeasonProgress(seasonId, { phase: "extracting" });
-    const ext = path.extname(archivePath).toLowerCase();
-    const extractor = findExtractor(ext);
-    if (!extractor) {
-      const hint =
-        ext === ".7z" || ext === ".rar"
-          ? "Install 7-Zip (https://www.7-zip.org/) to extract this build, then retry or use Locate."
-          : `Install 7-Zip to extract this ${ext} archive, then retry or use Locate.`;
-      return reject(new Error(hint));
-    }
-    const child = spawn(extractor.cmd, extractor.args(archivePath, destDir), { windowsHide: true });
-    const dl = activeDownloads.get(seasonId);
-    if (dl) dl.child = child;
-    let stderr = "";
-    child.stderr.on("data", (d) => (stderr += d));
-    child.on("error", reject);
-    child.on("exit", (code) => {
-      const msg = stderr.trim();
-      if (code === 0) return resolve();
-      if (/unrecognized archive format/i.test(msg)) {
-        return reject(new Error("Download is not a valid archive — try Locate if you already have the build."));
-      }
-      reject(new Error(msg || `Extraction failed (code ${code})`));
-    });
+  sendSeasonProgress(seasonId, { phase: "extracting" });
+  return downloadCore.extractArchive(archivePath, destDir, {
+    onSpawn: (child) => {
+      const dl = activeDownloads.get(seasonId);
+      if (dl) dl.child = child;
+    },
   });
 }
 
@@ -978,8 +931,35 @@ ipcMain.handle("version:remove", (_e, id) => {
   return { ok: true };
 });
 
-// ---- Announcement (pulled from the backend MOTD, with a fallback) ----
+// ---- Announcement (website first, then the local backend MOTD) ----
+async function fetchWebsiteAnnouncement() {
+  const base = String(process.env.NEXIUM_WEBSITE_URL || "https://nexiumfn.vercel.app").replace(/\/+$/, "");
+  try {
+    const response = await fetch(`${base}/api/v1/launcher/announcements`, {
+      headers: { Accept: "application/json", "User-Agent": "Nexium-Launcher/1.0" },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) return null;
+    const payload = await response.json();
+    if (payload?.maintenance) {
+      return {
+        online: true,
+        maintenance: true,
+        text: payload.maintenanceMessage || "Nexium is in maintenance mode. Check back shortly.",
+      };
+    }
+    if (payload?.announcement?.text) {
+      return { online: true, maintenance: false, text: payload.announcement.text };
+    }
+  } catch {
+    // The local backend MOTD remains available when the website is offline.
+  }
+  return null;
+}
+
 ipcMain.handle("announcement:get", async () => {
+  const website = await fetchWebsiteAnnouncement();
+  if (website) return website;
   const base = getBackendBase();
   return new Promise((resolve) => {
     const req = http.get(`${base}/ogfn-panel/api/motd`, (res) => {
@@ -1173,7 +1153,6 @@ function pingHttpsBackend() {
         port: 8443,
         path: "/fortnite/api/version",
         method: "GET",
-        rejectUnauthorized: false,
         timeout: 1200,
       },
       (res) => {
@@ -1258,13 +1237,13 @@ async function buildLaunchArgs(cfg) {
 }
 
 ipcMain.handle("server:info", () => ({
-  mode: "local",
+  mode: loadConfig().serverMode,
   lanIp: "127.0.0.1",
   httpPort: 5555,
   xmppPort: 5434,
-  backendBase: "http://127.0.0.1:5555",
+  backendBase: getBackendBase(),
   shareAddress: "",
-  shareNote: "Local-only mode. PostgreSQL, the backend and XMPP all bind to 127.0.0.1.",
+  shareNote: "The launcher uses the Nexium VPS game services and the shared Neon account database.",
 }));
 ipcMain.handle("backend:start", async () => {
   ensureCerts();

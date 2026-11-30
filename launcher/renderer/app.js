@@ -217,7 +217,7 @@ async function refreshAnnouncement() {
     a.text ||
     (a.online
       ? "Backend online. Ready to launch."
-      : "Local services are offline. Nexium starts them automatically on Play.");
+      : "Game services are offline. Nexium connects to them automatically on Play.");
 }
 
 $("#launchBtn").addEventListener("click", async () => {
@@ -450,6 +450,17 @@ async function ensureSeasonIcons() {
   seasonIconsReady = true;
 }
 
+function fmtEta(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const total = Math.round(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = total % 60;
+  if (h > 0) return `${h}h ${m}m left`;
+  if (m > 0) return `${m}m ${sec}s left`;
+  return `${sec}s left`;
+}
+
 function renderSeasonCard(s) {
   const v = versionForSeason(s.id);
   const selected = v && config.selectedVersion === v.id;
@@ -463,7 +474,8 @@ function renderSeasonCard(s) {
     let phaseText = "Starting…";
     if (dl.phase === "downloading") {
       const speed = dl.speedBps ? ` · ${fmtBytes(dl.speedBps)}/s` : "";
-      phaseText = `${fmtBytes(dl.received)} / ${dl.total ? fmtBytes(dl.total) : "?"}${speed}`;
+      const eta = fmtEta(dl.etaSeconds);
+      phaseText = `${fmtBytes(dl.received)} / ${dl.total ? fmtBytes(dl.total) : "?"}${speed}${eta ? ` · ${eta}` : ""}`;
     } else if (dl.phase === "extracting") phaseText = "Extracting files…";
     else if (dl.phase === "verifying") phaseText = "Verifying…";
 
@@ -670,7 +682,8 @@ window.ogfn.onSeasonProgress((data) => {
     let phaseText = "Starting…";
     if (data.phase === "downloading") {
       const speed = data.speedBps ? ` · ${fmtBytes(data.speedBps)}/s` : "";
-      phaseText = `${fmtBytes(data.received)} / ${data.total ? fmtBytes(data.total) : "?"}${speed} · ${data.pct || 0}%`;
+      const eta = fmtEta(data.etaSeconds);
+      phaseText = `${fmtBytes(data.received)} / ${data.total ? fmtBytes(data.total) : "?"}${speed}${eta ? ` · ${eta}` : ""} · ${data.pct || 0}%`;
     } else if (data.phase === "extracting") phaseText = "Extracting files…";
     else if (data.phase === "verifying") phaseText = "Verifying…";
     statusEl.innerHTML = `<span class="status-dot"></span>${phaseText}`;
@@ -785,7 +798,7 @@ async function loadCosmetics() {
   if (!owned?.ok) {
     cosOwned = null;
     $("#cosCount").textContent = "Locker unavailable";
-    $("#cosGrid").innerHTML = `<p class="cos-loading">${owned?.reason || "Start the local services to see your locker."}</p>`;
+    $("#cosGrid").innerHTML = `<p class="cos-loading">${owned?.reason || "Connect to the Nexium game services to see your locker."}</p>`;
     return;
   }
   cosOwned = new Set((owned.owned || []).map((id) => String(id).toLowerCase()));
@@ -834,15 +847,15 @@ function hideBoot() {
 window.ogfn.onServices((status) => {
   if (!status) return;
   if (status.ready) setBootStatus("Ready");
-  else if (status.error) setBootStatus("Local services need attention");
-  else setBootStatus("Starting local services…");
+  else if (status.error) setBootStatus("Nexium services need attention");
+  else setBootStatus("Connecting to Nexium services…");
 });
 
 (async function init() {
   config = await window.ogfn.getConfig();
   applyBackground();
   renderChangelog();
-  setBootStatus("Starting local services…");
+  setBootStatus("Connecting to Nexium services…");
 
   // A loading screen must never become a dead end.
   const bootGuard = setTimeout(hideBoot, 30000);
@@ -860,7 +873,7 @@ window.ogfn.onServices((status) => {
   } catch (error) {
     $("#onboarding").classList.remove("hidden");
     refreshLaunchBar();
-    toast("Local services did not start. Try closing and reopening Nexium.", "err");
+    toast("Nexium services did not answer. Check your connection and try again.", "err");
   } finally {
     clearTimeout(bootGuard);
     hideBoot();

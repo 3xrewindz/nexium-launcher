@@ -14,6 +14,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
+const https = require("node:https");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 
@@ -31,10 +32,8 @@ const {
 const { isFortniteGameRunning } = require("./process-utils");
 
 const HOST = "127.0.0.1";
-// Launcher callback; must match DISCORD_REDIRECT_URI in platform/discord.ts.
-const DISCORD_REDIRECT = "http://127.0.0.1:47823/callback";
-// The local website uses the same Discord application with its own callback.
-const DISCORD_WEB_REDIRECT = "http://127.0.0.1:5173/auth/callback";
+const DEFAULT_PLATFORM_API = "https://nexiumfn.vercel.app";
+const DEFAULT_GAME_API = "http://155.103.86.56:5555";
 const BUILD_ARGS = [
   "-game",
   "-epicapp=Fortnite",
@@ -164,18 +163,53 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
     }
   }
 
-  function apiBase() {
-    return `http://${HOST}:${stack?.ports?.backend || DEFAULT_PORTS.backend}`;
+  function normalizeBase(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    const withScheme = /^https?:\/\//i.test(raw) ? raw : `http://${raw}`;
+    return withScheme.replace(/\/+$/, "");
   }
 
-  function request(pathname, { method = "GET", body, token, timeout = 20000 } = {}) {
+  function platformBase() {
+    const cfg = getConfig();
+    return normalizeBase(
+      process.env.NEXIUM_PLATFORM_API || cfg.platformApiBase || DEFAULT_PLATFORM_API
+    );
+  }
+
+  /** The persistent VPS game backend, which shares Neon with the website. */
+  function remoteGameBase() {
+    const cfg = getConfig();
+    const configured =
+      process.env.NEXIUM_GAME_API ||
+      cfg.gameApiBase ||
+      (cfg.serverMode === "join" ? cfg.backendHost : "");
+    return normalizeBase(configured);
+  }
+
+  function apiBase() {
+    return remoteGameBase() || `http://${HOST}:${stack?.ports?.backend || DEFAULT_PORTS.backend}`;
+  }
+
+  function gameRedirectTarget() {
+    const target = new URL(apiBase());
+    return {
+      host: target.hostname,
+      port: Number(target.port || (target.protocol === "https:" ? 443 : 80)),
+    };
+  }
+
+  function jsonRequest(url, { method = "GET", body, token, timeout = 20000 } = {}) {
     return new Promise((resolve, reject) => {
+      const target = new URL(url);
+      const lib = target.protocol === "https:" ? https : http;
       const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
-      const req = http.request(
+      const req = lib.request(
         {
-          hostname: HOST,
-          port: stack?.ports?.backend || DEFAULT_PORTS.backend,
-          path: pathname,
+          protocol: target.protocol,
+          hostname: target.hostname,
+          port: target.port || (target.protocol === "https:" ? 443 : 80),
+          path: `${target.pathname}${target.search}`,
           method,
           headers: {
             Accept: "application/json",
@@ -204,15 +238,26 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
               parsed?.error || parsed?.errorMessage || parsed?.message || `HTTP ${res.statusCode}`;
             const error = new Error(reason);
             error.status = res.statusCode;
+            error.code = parsed?.code;
             reject(error);
           });
         }
       );
-      req.on("timeout", () => req.destroy(new Error("The local backend did not answer in time.")));
+      req.on("timeout", () =>
+        req.destroy(new Error(`The Nexium service at ${target.host} did not answer in time.`))
+      );
       req.on("error", reject);
       if (payload) req.write(payload);
       req.end();
     });
+  }
+
+  function request(pathname, options = {}) {
+    return jsonRequest(`${apiBase()}${pathname}`, options);
+  }
+
+  function platformRequest(pathname, options = {}) {
+    return jsonRequest(`${platformBase()}${pathname}`, { timeout: 30000, ...options });
   }
 
   function applySession(data, persist = true) {
@@ -285,7 +330,76 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
     };
   }
 
+  function createRemoteHandle(base) {
+    const target = new URL(base);
+    const defaultPort = target.protocol === "https:" ? 443 : 80;
+    const backendPort = Number(target.port || defaultPort);
+    let ready = false;
+    let error = null;
+    const ports = { backend: backendPort, postgres: 0, xmpp: 0, matchmaker: 0 };
+    const service = (state, detail) => ({ state, label: "Nexium game services", detail, port: backendPort });
+    return {
+      remote: true,
+      remoteBase: base,
+      ports,
+      logsDir: path.join(app.getPath("userData"), "logs"),
+      overallState() {
+        return ready ? "ready" : error ? "error" : "starting";
+      },
+      snapshot() {
+        return {
+          ready,
+          state: ready ? "ready" : error ? "error" : "starting",
+          error,
+          remote: true,
+          apiBase: base,
+          ports,
+          paths: null,
+          services: {
+            backend: service(ready ? "ready" : error ? "error" : "starting", error || "Connected to the Nexium VPS"),
+            postgres: { state: "remote", label: "Neon PostgreSQL", detail: "Managed by the Nexium game services", port: 0 },
+            xmpp: { state: "remote", label: "XMPP", detail: "Served by the Nexium VPS", port: 0 },
+            matchmaker: { state: "remote", label: "Matchmaker", detail: "Served by the Nexium VPS", port: 0 },
+          },
+        };
+      },
+      async start() {
+        try {
+          const health = await jsonRequest(`${base}/api/v1/health`, { timeout: 8000 });
+          if (!health?.ok) throw new Error("The Nexium game backend reported that it is not healthy.");
+          ready = true;
+          error = null;
+        } catch (cause) {
+          ready = false;
+          error = `Nexium game services are unreachable at ${base}: ${cause.message}`;
+          throw new Error(error);
+        }
+        return this.snapshot();
+      },
+      async stop() {},
+      logs() {
+        return {
+          backend: `Remote Nexium VPS backend: ${base}`,
+          postgres: "Remote Neon PostgreSQL; no local database is started.",
+          xmpp: "Remote XMPP service.",
+          matchmaker: "Remote matchmaker service.",
+        };
+      },
+    };
+  }
+
   async function ensureStack() {
+    const remote = remoteGameBase();
+    if (remote) {
+      if (!stack || !stack.remote || stack.remoteBase !== remote) stack = createRemoteHandle(remote);
+      if (stack.overallState() === "ready") return stack.snapshot();
+      if (!stackPromise) {
+        stackPromise = stack.start().finally(() => {
+          stackPromise = null;
+        });
+      }
+      return stackPromise;
+    }
     if (!stack) {
       const roots = userDataRoots();
       stack = new LocalServiceManager({
@@ -298,8 +412,8 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
         shopWebhookUrl: getConfig().shopWebhookUrl || "",
         discord: {
           clientId: getConfig().discordAuthClientId || "",
-          redirectUri: DISCORD_REDIRECT,
-          webRedirectUri: DISCORD_WEB_REDIRECT,
+          redirectUri: `${platformBase()}/auth/callback`,
+          webRedirectUri: `${platformBase()}/auth/callback`,
         },
         nodePath: process.execPath,
         electronNode: true,
@@ -379,130 +493,87 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
     return { user, status: snapshot() };
   }
 
-  // ---- Discord sign-in (authorization code + PKCE, no client secret) ----
-  function discordResultPage(title, detail) {
-    return `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>` +
-      `<style>body{margin:0;height:100vh;display:grid;place-items:center;background:#0b0c0f;color:#f7f6f2;` +
-      `font:15px "Segoe UI",system-ui,sans-serif}main{max-width:460px;padding:32px;border:1px solid #2a2d33;` +
-      `border-radius:12px;background:#14161a;text-align:center}h1{margin:0 0 10px;font-size:19px;color:#e8b23a}` +
-      `p{margin:0;color:#a9a9ad;line-height:1.5}</style></head><body><main><h1>${title}</h1><p>${detail}</p></main></body></html>`;
-  }
-
-  /** Listens for Discord's loopback redirect and resolves with the code. */
-  function waitForDiscordRedirect(redirectUri, expectedState, timeoutMs = 300000) {
-    const target = new URL(redirectUri);
-    let timer = null;
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const finish = (fn, value) => {
-        if (settled) return;
-        settled = true;
-        if (timer) clearTimeout(timer);
-        try {
-          server.close();
-        } catch {
-          /* already closed */
-        }
-        fn(value);
-      };
-      const server = http.createServer((req, res) => {
-        const url = new URL(req.url, `${target.protocol}//${target.host}`);
-        if (url.pathname !== target.pathname) {
-          res.writeHead(404, { "Content-Type": "text/plain" });
-          res.end("Not found");
-          return;
-        }
-        const state = url.searchParams.get("state") || "";
-        const code = url.searchParams.get("code") || "";
-        const error = url.searchParams.get("error_description") || url.searchParams.get("error") || "";
-        const matched = !error && code && state === expectedState;
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-        res.end(
-          discordResultPage(
-            matched ? "Signed in" : "Sign-in failed",
-            matched
-              ? "You can close this tab and return to Nexium."
-              : error || "The request did not match this sign-in attempt. Try again from Nexium."
-          )
-        );
-        if (error) return finish(reject, new Error(error));
-        if (!code) return finish(reject, new Error("Discord did not return an authorization code."));
-        if (state !== expectedState) return finish(reject, new Error("Discord sign-in state did not match. Try again."));
-        finish(resolve, code);
-      });
-      server.on("error", (err) =>
-        finish(
-          reject,
-          new Error(
-            `Could not listen for the Discord callback on ${target.host}: ${err.message}. Close the other Nexium window and try again.`
-          )
-        )
-      );
-      timer = setTimeout(() => finish(reject, new Error("Discord sign-in timed out. Try again.")), timeoutMs);
-      server.listen(Number(target.port || 80), target.hostname);
-    });
-  }
-
+  // ---- Discord sign-in through the shared website callback ----
   async function discordStatus() {
     try {
-      const config = await request("/api/v1/auth/discord/config");
+      const config = await platformRequest("/api/v1/auth/discord/config");
       return { ok: true, ...config };
     } catch (error) {
       return { ok: false, enabled: false, reason: error.message };
     }
   }
 
-  /**
-   * Opens Discord in the browser and signs in without a password. The PKCE
-   * verifier never leaves this process; the renderer only receives the user.
-   */
-  async function discordSignIn() {
-    // A dead local backend must fail with a message, not spin forever.
-    const ready = ensureStack().then(() => Boolean(stack?.snapshot().ready));
-    const outcome = await Promise.race([
-      ready,
-      new Promise((resolve) => setTimeout(() => resolve("timeout"), 30000)),
-    ]);
-    if (outcome === "timeout") {
-      throw new Error("Local services are not responding. Close Nexium, reopen it, then try Discord again.");
-    }
-    if (!outcome) throw new Error("Local services are not ready. Try again in a moment.");
+  function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
 
-    const config = await request("/api/v1/auth/discord/config");
-    if (!config?.enabled) {
+  /**
+   * The launcher never sees an OAuth code or website session. The website
+   * callback exchanges the code with the server-held PKCE verifier, and the
+   * launcher polls with an in-memory one-time secret. The resulting platform
+   * refresh token is immediately exchanged on the VPS, which shares Neon with
+   * the website, so the game account is the same account. No token is put in
+   * a URL, command line or log.\n+   */
+  async function discordSignIn() {
+    const gameBase = remoteGameBase();
+    if (!gameBase) {
       throw new Error(
-        "Discord sign-in is not available right now. Join the NexiumFN Discord for help."
+        "Discord sign-in is available for the Nexium game services, but no VPS game backend is configured in this launcher."
       );
     }
-
-    const verifier = crypto.randomBytes(48).toString("base64url");
-    const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
-    const state = crypto.randomBytes(16).toString("hex");
-    const redirectUri = config.redirectUri || DISCORD_REDIRECT;
-
-    const authorize = new URL("https://discord.com/oauth2/authorize");
-    authorize.searchParams.set("client_id", config.clientId);
-    authorize.searchParams.set("response_type", "code");
-    authorize.searchParams.set("redirect_uri", redirectUri);
-    authorize.searchParams.set("scope", (config.scopes || ["identify", "email"]).join(" "));
-    authorize.searchParams.set("state", state);
-    authorize.searchParams.set("code_challenge", challenge);
-    authorize.searchParams.set("code_challenge_method", "S256");
-
-    const pending = waitForDiscordRedirect(redirectUri, state);
-    // Keep an unhandled rejection from an abandoned browser tab out of the log.
-    pending.catch(() => {});
-
     if (!shell) throw new Error("This build cannot open a browser window.");
-    await shell.openExternal(authorize.toString());
 
-    const code = await pending;
-    const data = await request("/api/v1/auth/discord/exchange", {
+    const started = await platformRequest("/api/v1/auth/launcher/start", {
       method: "POST",
-      body: { code, codeVerifier: verifier, redirectUri, remember: true },
+      body: {},
     });
+    if (!started?.authorizeUrl || !started?.requestId || !started?.pollToken) {
+      throw new Error("The Nexium website did not start Discord sign-in correctly.");
+    }
+
+    await shell.openExternal(started.authorizeUrl);
+    const deadline = Date.now() + 10 * 60 * 1000;
+    let handoff = null;
+    while (Date.now() < deadline) {
+      let state;
+      try {
+        state = await platformRequest("/api/v1/auth/launcher/status", {
+          method: "POST",
+          body: { requestId: started.requestId, pollToken: started.pollToken },
+        });
+      } catch (error) {
+        if (error.status === 404) throw new Error("The Discord sign-in request was not found. Start again.");
+        throw error;
+      }
+      if (state?.status === "complete") {
+        handoff = state;
+        break;
+      }
+      if (state?.status === "error" || state?.status === "expired") {
+        throw new Error(state.error || "Discord sign-in did not complete. Start again.");
+      }
+      await wait(1500);
+    }
+    if (!handoff?.refreshToken) {
+      throw new Error("Discord sign-in timed out. Start again from Nexium.");
+    }
+
+    // Exchange the website-issued session for a VPS session. The VPS and
+    // website share Neon, so this resolves the same user and account id while
+    // giving the game services a token signed by the game backend.
+    let data;
+    try {
+      data = await request("/api/v1/auth/refresh", {
+        method: "POST",
+        body: { refreshToken: handoff.refreshToken },
+      });
+    } catch (error) {
+      throw new Error(
+        `Discord sign-in succeeded, but the Nexium game services at ${gameBase} could not complete the session: ${error.message}`
+      );
+    }
     const account = applySession(data, true);
-    return { ok: true, user: account, created: Boolean(data.created) };
+    return { ok: true, user: account, created: Boolean(handoff.created) };
   }
 
   /** The account's owned cosmetics, read through the platform session. */
@@ -776,8 +847,8 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
         cwd: validation.root,
         env: {
           ...process.env,
-          OGFN_REDIRECT_HOST: HOST,
-          OGFN_REDIRECT_PORT: String(stack.ports.backend),
+          OGFN_REDIRECT_HOST: gameRedirectTarget().host,
+          OGFN_REDIRECT_PORT: String(gameRedirectTarget().port),
           OGFN_REDIRECT_LOG: path.join(stack.logsDir, "redirect-host.log"),
         },
         stdio: ["ignore", "pipe", "pipe"],
@@ -917,8 +988,8 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
         cwd: validation.root,
         env: {
           ...process.env,
-          OGFN_REDIRECT_HOST: HOST,
-          OGFN_REDIRECT_PORT: String(stack.ports.backend),
+          OGFN_REDIRECT_HOST: gameRedirectTarget().host,
+          OGFN_REDIRECT_PORT: String(gameRedirectTarget().port),
           OGFN_REDIRECT_LOG: path.join(stack.logsDir, "redirect.log"),
         },
         stdio: ["ignore", "pipe", "pipe"],

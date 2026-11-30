@@ -1,6 +1,6 @@
 {
   "name": "nexium",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Nexium desktop launcher with its local PostgreSQL backend.",
   "main": "main.js",
   "author": "Nexium",
@@ -13,6 +13,7 @@
     "dist:dir": "npm run prepare:runtime && electron-builder --win dir"
   },
   "dependencies": {
+    "7zip-bin": "^5.2.0",
     "discord-rpc": "^4.0.1"
   },
   "devDependencies": {
@@ -30,6 +31,7 @@
     },
     "files": [
       "main.js",
+      "download-core.js",
       "preload.js",
       "ogfn-core.js",
       "local-services.js",
@@ -43,6 +45,7 @@
       "launch-profiles.js",
       "auth-launch.js",
       "auto-update.js",
+      "apply-update.ps1",
       "libcurl-ssl.js",
       "gameserver-host.js",
       "dll-inject.js",
