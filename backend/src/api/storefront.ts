@@ -8,17 +8,38 @@ import verifyToken from "../middleware/verifyToken";
 import { getSeason } from "../utils";
 import Friends from "../models/Friends";
 import { getProfile } from "../common/mcp/utils/getProfile";
-import Cache from "../middleware/Cache";
+import { getManagedShop } from "../utils/storefront/ManagedShop";
 
 export async function json(filePath: string): Promise<any> {
   const fileContent = await fs.readFile(filePath, "utf8");
   return JSON.parse(fileContent);
 }
 
+/**
+ * The admin-managed rotation in PostgreSQL wins whenever it exists. The
+ * checked-in shop.json remains a safe fallback for a database that has not
+ * been migrated yet.
+ */
+async function catalogData(shopFile: string): Promise<any> {
+  const data = await json(shopFile);
+  const managed = await getManagedShop();
+  if (!managed) return data;
+
+  return {
+    ...data,
+    expiration: managed.expiration,
+    cacheExpire: managed.expiration,
+    catalogItems: {
+      ...(data.catalogItems || {}),
+      BRDailyStorefront: managed.daily,
+      BRWeeklyStorefront: managed.weekly,
+    },
+  };
+}
+
 export default function initRoute(router: Router) {
   router.get(
     "/fortnite/api/storefront/v2/catalog",
-    Cache,
     verifyToken,
     async (req, res) => {
       const shop = path.join(
@@ -44,7 +65,7 @@ export default function initRoute(router: Router) {
       const battlepass = `Season${season!.season}BattlePass`;
 
       try {
-        const Data = await json(shop);
+        const Data = await catalogData(shop);
 
         const storefront: Storefront = {
           refreshIntervalHrs: 24,
@@ -113,7 +134,6 @@ export default function initRoute(router: Router) {
 
   router.get(
     "/fortnite/api/storefront/v2/gift/check_eligibility/recipient/:friendId/offer/:offerId",
-    Cache,
     verifyToken,
     async (req, res) => {
       const { offerId, friendId } = req.params;
@@ -126,7 +146,7 @@ export default function initRoute(router: Router) {
         "shop.json"
       );
 
-      const Data = await json(shop);
+      const Data = await catalogData(shop);
 
       let offerItem: any = null;
       let isOfferFound: boolean = false;

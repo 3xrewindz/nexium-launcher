@@ -36,10 +36,16 @@ contextBridge.exposeInMainWorld("ogfn", {
   getOwnedCosmetics: () => ipcRenderer.invoke("ogfn:cosmetics:owned"),
   getCosmeticsCatalog: () => ipcRenderer.invoke("cosmetics:catalog"),
 
+  // Matchmaking region (stored centrally on the website account)
+  getRegion: () => ipcRenderer.invoke("ogfn:region:get"),
+  setRegion: (region) => ipcRenderer.invoke("ogfn:region:set", region),
+  listRegions: () => ipcRenderer.invoke("ogfn:regions:list"),
+
   // Version library
   addVersion: () => ipcRenderer.invoke("ogfn:build:pick"),
   installSeason: (season) => ipcRenderer.invoke("version:installSeason", season),
   downloadSeason: (season) => ipcRenderer.invoke("version:downloadSeason", season),
+  importArchive: (season) => ipcRenderer.invoke("version:importArchive", season),
   cancelDownload: (seasonId) => ipcRenderer.invoke("version:cancelDownload", seasonId),
   onSeasonProgress: (cb) => ipcRenderer.on("season:progress", (_e, data) => cb(data)),
   openVersionFolder: (id) => ipcRenderer.invoke("version:openFolder", id),

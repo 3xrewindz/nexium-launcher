@@ -5,6 +5,7 @@ import chalk from "chalk";
 import { getEnv } from "../../utils";
 import HandleConnection from "./helpers/HandleConnection";
 import http from "http";
+import { allocateMatches, cleanupMatchmaking } from "../../platform/matchmakingService";
 
 const app = express();
 chalk.level = 3;
@@ -34,6 +35,23 @@ wss.on("error", (error: Error) => {
 wss.on("connection", async (socket, request: express.Request) => {
   await HandleConnection.handleConnection(socket, request, request.headers);
 });
+
+// The allocator is deliberately outside the WebSocket handler: a player who
+// has queued must be matched even if their socket is temporarily busy. The
+// database transaction in allocateMatches makes overlapping ticks safe.
+const allocationTimer = setInterval(() => {
+  void allocateMatches().catch((error) =>
+    log.error(`Allocation tick failed: ${error.message}`, "Matchmaker")
+  );
+}, 1000);
+allocationTimer.unref?.();
+
+const cleanupTimer = setInterval(() => {
+  void cleanupMatchmaking().catch((error) =>
+    log.error(`Cleanup tick failed: ${error.message}`, "Matchmaker")
+  );
+}, 30_000);
+cleanupTimer.unref?.();
 
 app.use("/clients", async (req, res) => {
   if (!res.locals.hasWebSocket) {

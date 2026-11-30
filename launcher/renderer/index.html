@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://fortnite-api.com https://cdn2.unrealengine.com https://cdn.discordapp.com data:;" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:;" />
     <title>Nexium</title>
     <link rel="icon" href="icon.png" />
     <link rel="stylesheet" href="style.css" />
@@ -97,8 +97,9 @@
                 <path d="M16 8.5a4.5 4.5 0 010 7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
               </svg>
               <div class="announce-content">
-                <div class="announce-title">Announcement</div>
+                <div class="announce-title" id="announceTitle">Announcements</div>
                 <div class="announce-body" id="announceBody">Loading…</div>
+                <button class="announce-more" id="announceMore" type="button">View all news</button>
               </div>
             </div>
 
@@ -227,6 +228,26 @@
               <input type="checkbox" id="setBubbleBuilds" />
               <span class="sq-box" aria-hidden="true"></span>
             </label>
+          </div>
+
+          <div class="opt-section">Matchmaking</div>
+
+          <div class="opt-row opt-row-stack">
+            <div class="opt-head">
+              <span class="opt-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.8 12h16.4M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5s1.2-6.2 3.6-8.5z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+              </span>
+              <div class="opt-text">
+                <div class="opt-title">Matchmaking Region</div>
+                <div class="opt-sub" id="regionStatus">Checking the official server pools…</div>
+              </div>
+            </div>
+            <select id="setRegion" class="panel-input region-select" aria-label="Matchmaking region">
+              <option value="NAE">NA East</option>
+              <option value="NAW">NA West</option>
+              <option value="NAC">NA Central</option>
+              <option value="EU">Europe</option>
+            </select>
           </div>
 
           <div class="opt-section">Client Preferences</div>

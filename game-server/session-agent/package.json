@@ -1,0 +1,16 @@
+{
+  "name": "@ogfn/session-agent",
+  "version": "1.0.0",
+  "description": "Publishes a player-hosted OGFN lobby to the platform and keeps it alive with heartbeats",
+  "license": "MIT",
+  "private": true,
+  "type": "commonjs",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test test/*.test.js"
+  }
+}

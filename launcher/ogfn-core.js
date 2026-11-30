@@ -15,6 +15,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
 const https = require("node:https");
+const net = require("node:net");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 
@@ -1111,6 +1112,94 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
     };
   }
 
+  async function platformAuthed(pathname, options = {}) {
+    if (!accessToken) await refresh();
+    try {
+      return await platformRequest(pathname, { ...options, token: accessToken });
+    } catch (error) {
+      if (error.status !== 401) throw error;
+      await refresh();
+      return platformRequest(pathname, { ...options, token: accessToken });
+    }
+  }
+
+  async function getRegionPreference() {
+    try {
+      return await platformAuthed("/api/v1/launcher/preferences");
+    } catch (error) {
+      return { region: "NAE", error: error.message };
+    }
+  }
+
+  async function setRegionPreference(region) {
+    const allowed = ["NAE", "NAW", "NAC", "EU"];
+    if (!allowed.includes(String(region || "").toUpperCase())) {
+      return { ok: false, reason: "Choose NA East, NA West, NA Central or EU." };
+    }
+    try {
+      const saved = await platformAuthed("/api/v1/launcher/preferences", {
+        method: "PATCH",
+        body: { region: String(region).toUpperCase() },
+      });
+      return { ok: true, region: saved.region };
+    } catch (error) {
+      return { ok: false, reason: error.message };
+    }
+  }
+
+  function pingAddress(host, port, timeout = 3000) {
+    return new Promise((resolve) => {
+      if (!host || !port) return resolve(null);
+      const started = process.hrtime.bigint();
+      const socket = net.createConnection({ host, port: Number(port) });
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        resolve(value);
+      };
+      socket.setTimeout(timeout);
+      socket.once("connect", () => {
+        const ms = Number(process.hrtime.bigint() - started) / 1e6;
+        finish(Math.round(ms));
+      });
+      socket.once("timeout", () => finish(null));
+      socket.once("error", () => finish(null));
+    });
+  }
+
+  async function listRegions() {
+    try {
+      const data = await remoteAuthed("/api/v1/matchmaking/regions");
+      const regions = Array.isArray(data?.regions) ? data.regions : [];
+      const measured = await Promise.all(
+        regions.map(async (entry) => {
+          if (!entry.available || !entry.ping?.host || !entry.ping?.port) {
+            return { ...entry, latencyMs: null };
+          }
+          const samples = [];
+          for (let i = 0; i < 3; i += 1) {
+            const ms = await pingAddress(entry.ping.host, entry.ping.port);
+            if (Number.isFinite(ms)) samples.push(ms);
+          }
+          samples.sort((a, b) => a - b);
+          return {
+            ...entry,
+            latencyMs: samples.length ? samples[Math.floor(samples.length / 2)] : null,
+          };
+        })
+      );
+      return { ok: true, regions: measured, source: "central" };
+    } catch (error) {
+      return {
+        ok: false,
+        regions: [],
+        reason: error.message || "Nexium game services are unreachable.",
+      };
+    }
+  }
+
   function registerIpc() {
     ipcMain.handle("ogfn:start", () => start());
     ipcMain.handle("ogfn:status", () => snapshot());
@@ -1142,6 +1231,9 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
         return { ok: false, reason: error.message };
       }
     });
+    ipcMain.handle("ogfn:region:get", () => getRegionPreference());
+    ipcMain.handle("ogfn:region:set", (_event, region) => setRegionPreference(region));
+    ipcMain.handle("ogfn:regions:list", () => listRegions());
     ipcMain.handle("ogfn:build:pick", () => pickBuild());
     ipcMain.handle("ogfn:build:auto", () => detectBuild());
     ipcMain.handle("ogfn:build:validate", (_event, input) => validateBuild(input));
@@ -1167,6 +1259,9 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
     killGame,
     discordSignIn,
     discordStatus,
+    getRegionPreference,
+    setRegionPreference,
+    listRegions,
     detectBuild,
     validateBuild,
     get redirectRuntime() {

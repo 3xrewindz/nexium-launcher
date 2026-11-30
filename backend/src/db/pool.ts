@@ -19,7 +19,8 @@ export function getPool(): Pool {
     max: Number(process.env.PG_POOL_MAX || 20),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
-    ssl: useSsl ? { rejectUnauthorized: sslMode === "verify-full" } : undefined,
+    // Never allow a configuration value to turn certificate verification off.
+    ssl: useSsl ? { rejectUnauthorized: true } : undefined,
     application_name: "ogfn-backend",
   });
 

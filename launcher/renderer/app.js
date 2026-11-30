@@ -122,6 +122,8 @@ $("#signinHelp").addEventListener("click", () => {
   toast("Opened the NexiumFN Discord — ask for help there.", "info");
 });
 
+$("#announceMore").addEventListener("click", () => switchView("changelog"));
+
 // ---- Launcher ----
 function showLauncher() {
   $("#onboarding").classList.add("hidden");
@@ -218,13 +220,91 @@ function refreshLaunchBar() {
   if (iconEl) iconEl.innerHTML = meta.version.verified ? ICON_PLAY : ICON_DOWNLOAD;
 }
 
-async function refreshAnnouncement() {
-  const a = await window.ogfn.getAnnouncement();
-  $("#announceBody").textContent =
-    a.text ||
-    (a.online
-      ? "Backend online. Ready to launch."
-      : "Game services are offline. Nexium connects to them automatically on Play.");
+// ---- Central announcements and news ----
+// The website is the only source. Nothing is presented as live when the
+// central API is unavailable.
+let contentCache = null;
+let contentPromise = null;
+let contentLoadedAt = 0;
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function contentDate(value) {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+async function loadContent(force = false) {
+  if (!force && contentCache && Date.now() - contentLoadedAt < 45_000) {
+    renderAnnouncement();
+    renderNews();
+    return contentCache;
+  }
+  if (contentPromise) return contentPromise;
+  contentPromise = (async () => {
+    try {
+      const content = await window.ogfn.getAnnouncement();
+      contentCache = content;
+      contentLoadedAt = Date.now();
+    } catch (error) {
+      contentCache = {
+        online: false,
+        announcements: [],
+        news: [],
+        error: error?.message || "Announcements could not be loaded.",
+      };
+    } finally {
+      contentPromise = null;
+      renderAnnouncement();
+      renderNews();
+    }
+    return contentCache;
+  })();
+  return contentPromise;
+}
+
+function refreshAnnouncement() {
+  void loadContent();
+}
+
+function renderAnnouncement() {
+  const titleEl = $("#announceTitle");
+  const bodyEl = $("#announceBody");
+  if (!titleEl || !bodyEl) return;
+  const content = contentCache;
+  if (!content) {
+    titleEl.textContent = "Announcements";
+    bodyEl.textContent = "Loading announcements…";
+    return;
+  }
+  if (!content.online) {
+    titleEl.textContent = "Announcements unavailable";
+    bodyEl.textContent = "Could not reach the NexiumFN website. Check your connection and try again.";
+    return;
+  }
+  if (content.maintenance) {
+    titleEl.textContent = "Maintenance";
+    bodyEl.textContent = content.maintenanceMessage || "NexiumFN is in maintenance mode. Check back shortly.";
+    return;
+  }
+  const announcements = Array.isArray(content.announcements) ? content.announcements : [];
+  if (!announcements.length) {
+    titleEl.textContent = "Announcements";
+    bodyEl.textContent = "No announcements yet. Check the News tab for updates.";
+    return;
+  }
+  const latest = announcements[0];
+  titleEl.textContent = latest.title || "Announcement";
+  const extra = announcements.length > 1 ? ` · ${announcements.length} active` : "";
+  bodyEl.textContent = `${latest.summary || latest.body || ""}${extra}`;
 }
 
 $("#launchBtn").addEventListener("click", async () => {
@@ -279,6 +359,55 @@ async function refreshAbout() {
     : "Version 1.0.0";
 }
 
+const REGION_LABELS = { NAE: "NA East", NAW: "NA West", NAC: "NA Central", EU: "Europe" };
+
+async function loadRegionSettings() {
+  const select = $("#setRegion");
+  const status = $("#regionStatus");
+  if (!select || !status) return;
+  status.textContent = "Checking the official server pools…";
+  select.disabled = true;
+  try {
+    const [preference, availability] = await Promise.all([
+      window.ogfn.getRegion(),
+      window.ogfn.listRegions(),
+    ]);
+    const available = new Map((availability.regions || []).map((r) => [r.id, r]));
+    const chosen = preference?.region || "NAE";
+    select.innerHTML = Object.entries(REGION_LABELS)
+      .map(([id, label]) => {
+        const region = available.get(id);
+        const online = Boolean(region?.available);
+        const detail = !availability.ok
+          ? "status unavailable"
+          : online
+            ? region.latencyMs != null
+              ? `${region.latencyMs} ms`
+              : "servers online"
+            : "no servers online";
+        return `<option value="${id}" ${online ? "" : "disabled"}>${label} — ${detail}</option>`;
+      })
+      .join("");
+    if (![...select.options].some((o) => o.value === chosen)) {
+      select.value = "NAE";
+    } else {
+      select.value = chosen;
+    }
+    const onlineCount = [...available.values()].filter((r) => r.available).length;
+    if (!availability.ok) {
+      status.textContent = `${availability.reason || "Game services are offline."} The selector will not invent a region.`;
+    } else if (!onlineCount) {
+      status.textContent = "No region has an online server right now. Matchmaking will not start until one does.";
+    } else {
+      status.textContent = `${REGION_LABELS[chosen]} selected · ${onlineCount} region${onlineCount === 1 ? "" : "s"} online. Ping is measured from this PC.`;
+    }
+  } catch (error) {
+    status.textContent = error?.message || "Could not load region availability.";
+  } finally {
+    select.disabled = false;
+  }
+}
+
 function openSettings() {
   const user = currentUser || {};
   const name = user.displayName || user.username || config.username || "Signed out";
@@ -296,6 +425,7 @@ function openSettings() {
     ? `${meta.season?.label || "Fortnite"} · v${meta.version.build}`
     : "No build selected";
   refreshAbout();
+  void loadRegionSettings();
   $("#settings").classList.remove("hidden");
 }
 function closeSettings() {
@@ -318,6 +448,17 @@ $("#setMobileBuilds").addEventListener("change", async (e) => {
 $("#setBubbleBuilds").addEventListener("change", async (e) => {
   config = await window.ogfn.saveConfig({ bubbleBuilds: e.target.checked });
   toast(e.target.checked ? "Bubble Builds on — saved for when in-game support lands." : "Bubble Builds off.");
+});
+
+$("#setRegion")?.addEventListener("change", async (e) => {
+  const region = e.target.value;
+  const saved = await window.ogfn.setRegion(region);
+  if (!saved.ok) {
+    toast(saved.reason || "Could not save the region.", "err");
+  } else {
+    toast(`Matchmaking region set to ${REGION_LABELS[region] || region}.`);
+  }
+  void loadRegionSettings();
 });
 
 const scaleInput = $("#setScale");
@@ -372,20 +513,6 @@ $("#modsSave").addEventListener("click", async () => {
 });
 
 // ---- Rail navigation ----
-const CHANGELOG = [
-  {
-    ver: "v1.0.0",
-    title: "Nexium 1.0.0",
-    items: [
-      "New Nexium identity, icon and launcher theme",
-      "Automatic local PostgreSQL, backend, XMPP and matchmaker startup",
-      "Chapter 2 Season 2 12.50 detection, verification and Play",
-      "Verified Chapter 2 Season 2 build detection, selection and folder access",
-      "Cosmetics browser, Discord Rich Presence and the NexiumFN community link",
-    ],
-  },
-];
-
 function switchView(view) {
   document.querySelectorAll(".rail-btn[data-view]").forEach((b) =>
     b.classList.toggle("active", b.dataset.view === view)
@@ -400,6 +527,10 @@ function switchView(view) {
     refreshLaunchBar();
   }
   if (view === "library") loadLibrary();
+  if (view === "changelog") {
+    void loadContent();
+    renderNews();
+  }
   if (view === "cosmetics") loadCosmetics();
 }
 
@@ -509,7 +640,9 @@ function renderSeasonCard(s) {
   let status = "Not installed";
   let statusClass = "status-none";
   if (installed && verified) {
-    status = selected ? "Ready · selected" : "Installed · verified";
+    const pakCount = Number(v.paks || 0);
+    const detail = pakCount ? ` · ${pakCount.toLocaleString()} paks` : "";
+    status = (selected ? "Ready · selected" : "Installed · verified") + detail;
     statusClass = selected ? "status-selected" : "status-ready";
   } else if (installed) {
     status = "Needs verification";
@@ -522,14 +655,17 @@ function renderSeasonCard(s) {
     const manual = s.manualUrls?.length;
     if (canDownload) {
       actions = `
-      <button class="season-btn primary" data-install="${s.id}">Install${s.sizeGB ? ` · ~${s.sizeGB} GB` : ""}</button>
-      <button class="season-btn" data-locate="${s.id}" title="Already have this build? Point Nexium at its folder.">Locate</button>`;
+      <button class="season-btn primary" data-install="${s.id}">Download${s.sizeGB ? ` · ~${s.sizeGB} GB` : ""}</button>
+      <button class="season-btn" data-import="${s.id}" title="Import a .zip, .rar or .7z build you already downloaded.">Import file</button>
+      <button class="season-btn" data-locate="${s.id}" title="Point Nexium at an extracted build folder.">Locate</button>`;
     } else if (manual) {
       actions = `
       <button class="season-btn primary" data-manual="${s.id}" title="Open download page in your browser (~${s.sizeGB || "?"} GB)">Get build</button>
       <button class="season-btn" data-locate="${s.id}" title="After downloading, extract the build and point Nexium at the folder.">Locate</button>`;
     } else {
-      actions = `<button class="season-btn primary" data-locate="${s.id}">Locate build</button>`;
+      actions = `
+      <button class="season-btn primary" data-import="${s.id}" title="Import a .zip, .rar or .7z build you already downloaded.">Import file</button>
+      <button class="season-btn" data-locate="${s.id}">Locate build</button>`;
     }
   } else if (!verified) {
     actions = `
@@ -613,6 +749,24 @@ async function loadLibrary() {
     })
   );
 
+  $("#seasonGrid").querySelectorAll("[data-import]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const season = seasons.find((x) => x.id === btn.dataset.import);
+      if (!season) return;
+      seasonDownloads.set(season.id, { phase: "extracting", pct: 0 });
+      loadLibrary();
+      toast(`Importing ${season.label} — extracting the archive now.`);
+      const r = await window.ogfn.importArchive(season);
+      seasonDownloads.delete(season.id);
+      config = await window.ogfn.getConfig();
+      loadLibrary();
+      refreshLaunchBar();
+      if (r.ok) toast(`${season.label} imported, verified and selected!`);
+      else if (r.cancelled) toast("Import cancelled.");
+      else toast(r.reason || "Import failed", "err");
+    })
+  );
+
   $("#seasonGrid").querySelectorAll("[data-cancel]").forEach((btn) =>
     btn.addEventListener("click", () => window.ogfn.cancelDownload(btn.dataset.cancel))
   );
@@ -626,7 +780,7 @@ async function loadLibrary() {
       config = await window.ogfn.getConfig();
       loadLibrary();
       refreshLaunchBar();
-      toast(r.ok ? "Verified and selected!" : "FortniteClient-Win64-Shipping.exe not found.", r.ok ? "ok" : "err");
+      toast(r.ok ? r.reason || "Verified and selected!" : r.reason || "Verification failed.", r.ok ? "ok" : "err");
     })
   );
 
@@ -697,21 +851,48 @@ window.ogfn.onSeasonProgress((data) => {
   }
 });
 
-// ---- Changelog view ----
-function renderChangelog() {
-  $("#changelogList").innerHTML = [...CHANGELOG]
-    .reverse()
-    .map(
-      (r) =>
-        `<article class="news-card">
-          <div class="news-card-head">
-            <h3>${r.title}</h3>
-            <span class="news-ver">${r.ver}</span>
-          </div>
-          <ul>${r.items.map((i) => `<li>${i}</li>`).join("")}</ul>
-        </article>`
-    )
-    .join("");
+// ---- Central news / announcements view ----
+function renderNews() {
+  const list = $("#changelogList");
+  if (!list) return;
+  const content = contentCache;
+  if (!content) {
+    list.innerHTML = '<div class="news-empty">Loading news…</div>';
+    return;
+  }
+  if (!content.online) {
+    list.innerHTML =
+      '<div class="news-empty"><b>News unavailable</b><p>The NexiumFN website could not be reached. Nothing is cached as live here.</p></div>';
+    return;
+  }
+  const announcements = Array.isArray(content.announcements) ? content.announcements : [];
+  const news = Array.isArray(content.news) ? content.news : [];
+  const cards = [];
+  for (const item of announcements) {
+    cards.push(`
+      <article class="news-card">
+        <div class="news-card-head">
+          <h3>${escapeHtml(item.title || "Announcement")}</h3>
+          <span class="news-ver">${escapeHtml(contentDate(item.publishedAt))}</span>
+        </div>
+        ${item.image ? `<img class="news-cover" src="${escapeHtml(item.image)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}
+        <p class="news-summary">${escapeHtml(item.summary || item.body || "")}</p>
+      </article>`);
+  }
+  for (const item of news) {
+    cards.push(`
+      <article class="news-card">
+        <div class="news-card-head">
+          <h3>${escapeHtml(item.title || "News")}</h3>
+          <span class="news-ver">${escapeHtml(contentDate(item.publishedAt))}</span>
+        </div>
+        ${item.image ? `<img class="news-cover" src="${escapeHtml(item.image)}" alt="" loading="lazy" onerror="this.remove()" />` : ""}
+        <p class="news-summary">${escapeHtml(item.excerpt || item.body || "")}</p>
+      </article>`);
+  }
+  list.innerHTML = cards.length
+    ? cards.join("")
+    : '<div class="news-empty"><b>No posts yet</b><p>Published announcements and news from the NexiumFN website will appear here.</p></div>';
 }
 
 // ---- Cosmetics view (full catalog: C1 S1 → C2 S4) ----
@@ -861,7 +1042,7 @@ window.ogfn.onServices((status) => {
 (async function init() {
   config = await window.ogfn.getConfig();
   applyBackground();
-  renderChangelog();
+  void loadContent(true);
   setBootStatus("Connecting to Nexium services…");
 
   // A loading screen must never become a dead end.
@@ -888,6 +1069,6 @@ window.ogfn.onServices((status) => {
 
   // Keep the announcement/status fresh.
   setInterval(() => {
-    if (!$("#launcher").classList.contains("hidden")) refreshAnnouncement();
-  }, 8000);
+    if (!$("#launcher").classList.contains("hidden")) void loadContent(true);
+  }, 60_000);
 })();

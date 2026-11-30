@@ -111,7 +111,7 @@ export const APIAssetsData: CreativeDiscoverySurface = {
               ],
               PlatformWhitelist: [],
               SelectionChance: 0.1,
-              TestName: "Sirius",
+              TestName: "Nexium",
             },
           ],
           GlobalLinkCodeBlacklist: [],

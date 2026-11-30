@@ -1,0 +1,42 @@
+# OGFN Season X — TLS termination, static site and API reverse proxy.
+# Caddy obtains and renews certificates for DOMAIN automatically.
+{
+	email {$ACME_EMAIL}
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	request_body {
+		max_size 10MB
+	}
+
+	# WebSocket game services, TLS-terminated here and proxied to the backend.
+	handle /xmpp* {
+		reverse_proxy backend:5433
+	}
+	handle /matchmaker* {
+		reverse_proxy backend:5135
+	}
+
+	# SPA routes: everything the website owns.
+	@site path / /download /register /login /dashboard /leaderboards /status /settings /admin /news /news/* /players/* /assets/* /favicon.svg /robots.txt
+	handle @site {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Every other path is a game/launcher API call.
+	handle {
+		reverse_proxy backend:5555
+	}
+}

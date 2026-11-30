@@ -1,0 +1,12 @@
+{
+  "apiBase": "https://your-domain.example",
+  "email": "",
+  "password": "",
+  "sessionName": "My lobby",
+  "playlist": "playlist_defaultsquad",
+  "region": "NAE",
+  "maxPlayers": 4,
+  "address": "",
+  "port": 7777,
+  "heartbeatMs": 45000
+}

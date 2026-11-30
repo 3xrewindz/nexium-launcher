@@ -39,6 +39,20 @@ h1, h2, h3, .view-title, .brand-name, #launchText, .about-name {
   background: transparent; -webkit-app-region: drag;
 }
 .titlebar-drag { flex: 1; height: 100%; }
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  pointer-events: none;
+  -webkit-app-region: drag;
+  color: var(--text, #f4f1fb);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+}
+.titlebar-brand img { width: 20px; height: 20px; object-fit: contain; border-radius: 4px; }
+.titlebar-brand small { color: var(--muted, #9d93b5); font-size: 0.55rem; font-weight: 700; letter-spacing: 0.14em; }
 .titlebar-controls { display: flex; -webkit-app-region: no-drag; margin-right: 4px; }
 .win-btn {
   width: 40px; height: 32px; border: none; background: transparent; color: rgba(255,255,255,0.75);
@@ -230,6 +244,11 @@ body:has(#launcher:not(.hidden)) .titlebar { left: 58px; }
 }
 .announce-title { font-weight: 700; font-size: 14px; letter-spacing: 0.2px; }
 .announce-body { color: var(--muted); font-size: 13px; margin-top: 4px; white-space: pre-line; line-height: 1.55; }
+.announce-more {
+  margin-top: 9px; padding: 0; border: 0; background: none; cursor: pointer;
+  color: #e8b23a; font: inherit; font-size: 12px; font-weight: 600;
+}
+.announce-more:hover { text-decoration: underline; }
 
 .play-area { display: flex; align-items: stretch; gap: 10px; flex-shrink: 0; }
 .nova-play-btn {
@@ -482,6 +501,11 @@ body:has(#launcher:not(.hidden)) .titlebar { left: 58px; }
   content: ""; position: absolute; left: 0; top: 12px;
   width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,0.35);
 }
+.news-summary { color: rgba(255,255,255,0.62); font-size: 13px; line-height: 1.65; white-space: pre-line; }
+.news-cover { display: block; width: 100%; max-height: 260px; object-fit: cover; border-radius: 6px; margin: 2px 0 12px; }
+.news-empty { padding: 28px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; background: var(--nova-panel); color: var(--muted); }
+.news-empty b { display: block; color: rgba(255,255,255,0.9); margin-bottom: 5px; }
+.news-empty p { margin: 0; font-size: 13px; line-height: 1.6; }
 
 /* Cosmetics */
 .cosmetics-view { padding-top: 40px; }
@@ -703,6 +727,9 @@ body:has(#launcher:not(.hidden)) .titlebar { left: 58px; }
   border: 1px solid rgba(255,255,255,0.08); flex-shrink: 0;
 }
 .opt-value { font-size: 12px; color: var(--muted); min-width: 42px; text-align: right; flex-shrink: 0; }
+.region-select { width: 100%; margin-top: 12px; padding: 11px 12px; border-radius: 10px; background: rgba(10, 7, 16, 0.82); border: 1px solid rgba(255,255,255,0.12); color: var(--text); font: inherit; }
+.region-select:focus { outline: none; border-color: rgba(167,139,250,0.55); }
+.region-select option:disabled { color: rgba(255,255,255,0.35); }
 .opt-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .opt-btn {
   padding: 8px 14px; border-radius: 6px; font-size: 12.5px; cursor: pointer;

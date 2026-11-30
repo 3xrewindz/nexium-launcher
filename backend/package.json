@@ -12,6 +12,7 @@
     "build": "tsc && npm run copy-files",
     "copy-files": "copyfiles -u 1 \"src/**/*.{json,ini,html,css,blurl}\" dist",
     "start": "node dist/index.js",
+    "bot:start": "node dist/bot/standalone.js",
     "dev": "nodemon --config nodemon.json src/index.ts",
     "migrate": "node dist/db/migrate.js",
     "create-admin": "node dist/platform/cli.js create-admin",

@@ -1,4 +1,3 @@
-import https from "https";
 import axios from "axios";
 import { getEnv } from "./getEnv";
 import log from "./log";
@@ -7,10 +6,6 @@ export default async function AccountRefresh(
   accountId: string,
   displayName: string
 ) {
-  const httpAgent = new https.Agent({
-    rejectUnauthorized: false,
-  });
-
   const port = Number(getEnv("PORT"));
 
   await axios
@@ -28,9 +23,6 @@ export default async function AccountRefresh(
         accountId: accountId,
         playerName: displayName,
         receiverPlayerName: accountId,
-      },
-      {
-        httpsAgent: httpAgent,
       }
     )
     .catch((error) => {

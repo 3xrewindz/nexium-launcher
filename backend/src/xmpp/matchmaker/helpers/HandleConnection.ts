@@ -10,12 +10,14 @@ export default {
     request: express.Request,
     headers: IncomingHttpHeaders
   ) {
-    if (request.url === "//") {
+    if (!request.url || request.url === "/" || request.url === "//") {
       try {
         await HandleMessage.handleMessage(socket, request, headers);
       } catch (error) {
         log.error(`Error handling connection: ${error}`, "Matchmaker");
       }
+    } else {
+      socket.close(1008, "Unknown matchmaker endpoint");
     }
   },
 };

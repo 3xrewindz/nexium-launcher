@@ -89,6 +89,19 @@ export function handleError(res: Response, error: unknown, context: string): voi
     res.status(error.status).json({ error: error.message });
     return;
   }
+  // Service errors from the matchmaker carry an explicit 4xx/503 status and a
+  // stable code (for example no_game_servers). Preserve both instead of
+  // flattening a real availability answer into a generic 500.
+  const status = Number((error as { status?: unknown })?.status);
+  if (Number.isInteger(status) && status >= 400 && status <= 599) {
+    res.status(status).json({
+      error: (error as Error).message,
+      ...(typeof (error as { code?: unknown })?.code === "string"
+        ? { code: (error as { code: string }).code }
+        : {}),
+    });
+    return;
+  }
   // eslint-disable-next-line no-console
   console.error(`[${context}]`, error);
   res.status(500).json({ error: "Internal server error" });

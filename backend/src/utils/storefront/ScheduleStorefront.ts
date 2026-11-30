@@ -6,6 +6,7 @@ import Shop from "./generator/Shop";
 import { SavedData } from "./types/ShopTypes";
 import { SendWebhook } from "../discord/SendShopWebhook";
 import { getEnv } from "../getEnv";
+import { getManagedShopData } from "./ManagedShop";
 
 /** The shop changes at midday in the UK, matching the community schedule. */
 const SHOP_ZONE = "Europe/London";
@@ -60,10 +61,13 @@ async function generateShop(): Promise<SavedData> {
 export default async function Schedule(): Promise<void> {
   const autoRotate = String(getEnv("AutoRotate", "false")) === "true";
 
+  const managedAtStartup = await getManagedShopData();
+
   // A missing or expired shop would leave the client with nothing to show
   // until the next midday, so refresh it in place on startup. No webhook is
-  // sent here: the announcement belongs to the scheduled rotation.
-  if (!shopIsFresh()) {
+  // sent here: the announcement belongs to the scheduled rotation. An
+  // admin-published rotation is already complete and must not be overwritten.
+  if (!managedAtStartup && !shopIsFresh()) {
     try {
       await generateShop();
       log.log("Generated a fresh item shop for this session.", "Schedule", "blue");
@@ -91,10 +95,11 @@ export default async function Schedule(): Promise<void> {
     await sleep(target.diff(DateTime.now()).as("milliseconds"));
 
     try {
-      const savedData = await generateShop();
+      const managed = await getManagedShopData();
+      const savedData = managed ?? (await generateShop());
       await SendWebhook(savedData);
       log.log(
-        `Item shop rotated at ${DateTime.now().setZone(SHOP_ZONE).toFormat("h:mm a")} (${SHOP_ZONE}).`,
+        `Item shop rotated from ${managed ? "the admin-published rotation" : "the generated catalog"} at ${DateTime.now().setZone(SHOP_ZONE).toFormat("h:mm a")} (${SHOP_ZONE}).`,
         "Schedule",
         "green"
       );

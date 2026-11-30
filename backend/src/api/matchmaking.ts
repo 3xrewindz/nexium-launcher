@@ -1,14 +1,22 @@
 import { Router } from "express";
 import log from "../utils/log";
-import crypto, { createCipheriv, randomBytes, createDecipheriv } from "crypto";
+import crypto from "crypto";
 import Accounts from "../models/Accounts";
 import { getEnv } from "../utils";
-import path from "node:path";
 import { v4 as uuid } from "uuid";
-import fs from "node:fs/promises";
 import verifyToken from "../middleware/verifyToken";
 import Cache from "../middleware/Cache";
-import Server, { IServer } from "../models/Servers";
+import { one } from "../db/pool";
+import {
+  availableServerCount,
+  createTicket,
+  getPlayerRegion,
+  getSessionForAccount,
+  markSessionConnected,
+  normalizePlaylist,
+  normalizeRegion,
+  REGION_LABELS,
+} from "../platform/matchmakingService";
 
 function encryptAES256(input: string, key: string): string {
   const keyBytes: Buffer = Buffer.from(key, "utf8");
@@ -48,6 +56,20 @@ export function decryptAES256(encryptedBase64: string, key: string): string {
   return decryptedData.toString("utf8");
 }
 
+function matchmakerServiceUrl(): string {
+  const configured = String(process.env.PUBLIC_MATCHMAKER_URL || "").trim();
+  if (configured) return configured;
+  // A loopback URL is only valid for an explicitly local developer stack. A
+  // production player must never receive a local address.
+  if (String(process.env.OGFN_LOCAL_MODE || "").toLowerCase() === "true") {
+    return `ws://127.0.0.1:${getEnv("MATCHMAKER_PORT")}`;
+  }
+  throw Object.assign(new Error("PUBLIC_MATCHMAKER_URL is not configured on this game service."), {
+    status: 503,
+    code: "matchmaker_not_configured",
+  });
+}
+
 export default function initRoute(router: Router): void {
   router.get(
     "/fortnite/api/game/v2/matchmakingservice/ticket/player/:accountId",
@@ -68,92 +90,95 @@ export default function initRoute(router: Router): void {
         }
 
         if (account.banned) {
-          return res.status(200).json({});
+          return res.status(403).json({ error: "This account is banned from matchmaking." });
         }
 
         if (!bucketId || !accountId) {
-          return res.status(200).json({});
+          return res.status(400).json({ error: "A playlist bucket is required." });
         }
 
         const bucketIds = bucketId.split(":");
         if (bucketIds.length < 4) {
-          return res.status(200).json({});
+          return res.status(400).json({ error: "The playlist bucket is malformed." });
         }
-
-        res.cookie("currentBuildUniqueId", bucketIds[0]);
-        res.cookie("playlist", bucketIds[3]);
-        res.cookie("region", bucketIds[2]);
 
         const currentBucketId = bucketIds[0];
-        let playlist = bucketIds[3];
-        const region = bucketIds[2];
+        const playlist = normalizePlaylist(bucketIds[3]);
+        let region = normalizeRegion(bucketIds[2]);
+        const user = await one<{ id: string }>(`SELECT id FROM users WHERE account_id = $1`, [
+          accountId,
+        ]);
 
-        let isPlaylistValid: boolean = false;
-        let customKey = req.query["player.option.customKey"];
-        let subRegions = req.query["player.subregions"] as string[];
-        let platform = req.query["player.platform"];
-
-        const playlist_mapping: { [key: number]: string } = {
-          10: "playlist_defaultduo",
-          2: "playlist_defaultsolo",
-          9: "playlist_defaultsquad",
-        };
-
-        if (!isNaN(parseInt(playlist))) {
-          if (playlist_mapping.hasOwnProperty(parseInt(playlist))) {
-            playlist = playlist_mapping[parseInt(playlist)];
-          }
+        // The launcher's region selection is the source of truth. The game
+        // client's own region string is only a fallback for older launchers.
+        if (user) {
+          const preferred = await getPlayerRegion(user.id);
+          if (preferred) region = preferred;
         }
 
-        if (customKey !== undefined && typeof customKey === "string") {
-          // TODO: Do custom key
-        }
-
-        const servers: IServer[] = await Server.find({
-          playlist: playlist.toLowerCase(),
-        });
-
-        if (servers.length > 0) {
-          isPlaylistValid = true;
-        }
-
-        if (!isPlaylistValid) {
-          return res.status(401).json({
-            error:
-              "This playlist is not currently being hosted or is not available in your region.",
+        if (!region) {
+          return res.status(400).json({
+            error: "Select a supported region: NA East, NA West, NA Central or EU.",
+            code: "unsupported_region",
           });
         }
 
+        const available = await availableServerCount(region, playlist, currentBucketId);
+        if (available === 0) {
+          return res.status(503).json({
+            error: `${REGION_LABELS[region]} has no reachable game server for this playlist right now.`,
+            code: "no_game_servers",
+            region,
+            playlist,
+          });
+        }
+
+        if (!user) {
+          return res.status(403).json({ error: "This game account has no platform account." });
+        }
+
+        const ticket = await createTicket({
+          userId: user.id,
+          accountId,
+          buildId: currentBucketId,
+          playlist,
+          region,
+          partySize: 1,
+        });
+
+        // Keep these cookies for the legacy server/session lookup path. The
+        // new central matchmaker does not trust them over the signed payload.
+        res.cookie("currentBuildUniqueId", currentBucketId);
+        res.cookie("playlist", playlist);
+        res.cookie("region", region);
+        res.cookie("ticketId", ticket.ticket_id);
+
         return res.status(200).json({
-          serviceUrl: getEnv(
-            "PUBLIC_MATCHMAKER_URL",
-            `ws://127.0.0.1:${getEnv("MATCHMAKER_PORT")}`
-          ),
+          serviceUrl: matchmakerServiceUrl(),
           ticketType: "mms-player",
           payload: JSON.stringify({
             playerId: accountId,
             partyPlayerIds: [accountId],
-            bucketId: bucketIds + ":PC:public:1",
+            bucketId: `${bucketIds.join(":")}:PC:public:1`,
             attributes: {
               "player.userAgent": req.headers["user-agent"],
-              "player.preferredSubregion": subRegions?.toString().split(",")[0],
+              "player.preferredSubregion": req.query["player.subregions"]?.toString().split(",")[0],
               "player.option.spectator": "false",
               "player.inputTypes": "",
               "player.revision": "1",
               "player.teamFormat": "fun",
             },
-            expireAt: new Date(
-              new Date().getTime() + 32 * 60 * 60 * 1000
-            ).toISOString(),
+            expireAt: new Date(Date.now() + 32 * 60 * 60 * 1000).toISOString(),
             nonce: uuid(),
           }),
           signature: encryptAES256(
             JSON.stringify({
+              ticketId: ticket.ticket_id,
               accountId,
               buildId: currentBucketId,
               playlist,
               region,
-              customKey: customKey ?? "NONE",
+              customKey: (req.query["player.option.customKey"] as string) || "NONE",
               accessToken,
               timestamp: new Date().toISOString(),
             }),
@@ -161,145 +186,110 @@ export default function initRoute(router: Router): void {
           ),
         });
       } catch (error) {
-        const err: Error = error as Error;
+        const err: Error & { status?: number; code?: string } = error as any;
         log.error(`An error occurred: ${err.message}`, "Matchmaking");
-        return res.status(500).send("Internal Server Error");
+        return res.status(err.status || 500).json({
+          error: err.message || "Internal Server Error",
+          ...(err.code ? { code: err.code } : {}),
+        });
       }
     }
   );
 
-  router.post(
-    "/fortnite/api/matchmaking/session/:sessionId/join",
-    (req, res) => {
+  router.post("/fortnite/api/matchmaking/session/:sessionId/join", async (req, res) => {
+    try {
+      const accountId = (res.locals as any)?.decodedToken?.sub;
+      if (accountId) await markSessionConnected(String(req.params.sessionId), accountId);
+      res.status(204).send();
+    } catch {
       res.status(204).send();
     }
-  );
+  });
 
-  router.post(
-    "/fortnite/api/matchmaking/session/matchMakingRequest",
-    (req, res) => {
-      const response: string[] = [];
-      res.status(200).json(response);
-    }
-  );
+  router.post("/fortnite/api/matchmaking/session/matchMakingRequest", (_req, res) => {
+    res.status(200).json([]);
+  });
 
   router.get(
     "/fortnite/api/game/v2/matchmaking/account/:accountId/session/:sessionId",
+    verifyToken,
     (req, res) => {
       const { accountId, sessionId } = req.params;
-
-      const response = {
-        accountId,
-        sessionId,
-        key: "none",
-      };
-
-      res.status(200).json(response);
+      res.status(200).json({ accountId, sessionId, key: "none" });
     }
   );
 
-  router.get(
-    "/fortnite/api/matchmaking/session/findPlayer/:wildcard",
-    (req, res) => {
-      res.status(200).send();
-    }
-  );
+  router.get("/fortnite/api/matchmaking/session/findPlayer/:wildcard", (_req, res) => {
+    res.status(200).send();
+  });
 
   router.get(
     "/fortnite/api/matchmaking/session/:sessionId",
     verifyToken,
     async (req, res) => {
-      const { sessionId } = req.params;
-
-      let serverAddress: string = "";
-      let serverPort: number = Number("");
-
+      const sessionId = String(req.params.sessionId);
       try {
-        const playlist = req.cookies["playlist"];
-        const region = req.cookies["region"];
-        const buildId = req.cookies["currentBuildUniqueId"];
+        const accountId = (res.locals as any)?.decodedToken?.sub as string | undefined;
+        if (!accountId) {
+          return res.status(401).json({ error: "Authentication required." });
+        }
 
-        const server: any = await Server.findOne({
-          playlist: playlist.toLowerCase(),
-          region,
-          buildId,
+        const assignment = await getSessionForAccount(sessionId, accountId);
+        if (!assignment) {
+          return res.status(404).json({
+            error: "That match session is not assigned to this account.",
+            code: "session_not_assigned",
+          });
+        }
+
+        await markSessionConnected(sessionId, accountId);
+        const server = assignment.server;
+        return res.status(200).json({
+          id: sessionId,
+          ownerId: uuid().replace(/-/gi, "").toUpperCase(),
+          ownerName: server.name,
+          serverName: server.name,
+          serverAddress: server.address,
+          serverPort: server.port,
+          maxPublicPlayers: server.capacity,
+          openPublicPlayers: Math.max(0, server.capacity - server.players),
+          maxPrivatePlayers: 0,
+          openPrivatePlayers: 0,
+          attributes: {
+            REGION_s: assignment.region,
+            GAMEMODE_s: "FORTATHENA",
+            ALLOWBROADCASTING_b: true,
+            SUBREGION_s: assignment.region,
+            DCID_s: server.server_key,
+            tenant_s: "Fortnite",
+            MATCHMAKINGPOOL_s: "Any",
+            STORMSHIELDDEFENSETYPE_i: 0,
+            HOTFIXVERSION_i: 0,
+            PLAYLISTNAME_s: assignment.playlist,
+            SESSIONKEY_s: uuid().replace(/-/gi, "").toUpperCase(),
+            TENANT_s: "Fortnite",
+            BEACONPORT_i: 15009,
+          },
+          publicPlayers: [],
+          privatePlayers: [],
+          totalPlayers: server.players,
+          allowJoinInProgress: false,
+          shouldAdvertise: false,
+          isDedicated: true,
+          usesStats: false,
+          allowInvites: false,
+          usesPresence: false,
+          allowJoinViaPresence: true,
+          allowJoinViaPresenceFriendsOnly: false,
+          buildUniqueId: req.cookies["currentBuildUniqueId"] || "",
+          lastUpdated: new Date().toISOString(),
+          started: false,
         });
-
-        let matchingServerFound: boolean = false;
-
-        if (server) {
-          serverAddress = server.serverAddress;
-          serverPort = Number(server.serverPort);
-
-          switch (region) {
-            case "EU":
-              server.sessionId = sessionId;
-              break;
-            case "NAE":
-              server.sessionId = sessionId;
-              break;
-            default:
-              console.error(`No Servers Available for ${region}`);
-              break;
-          }
-
-          await server.save();
-          matchingServerFound = true;
-        }
-
-        if (!matchingServerFound) {
-          log.error(
-            "Server not found for the given playlist and region.",
-            "Matchmaking"
-          );
-        }
       } catch (error) {
-        let err: Error = error as Error;
-        log.error(`An error occured: ${err.message}`, "Matchmaking");
+        const err = error as Error;
+        log.error(`An error occurred reading match session: ${err.message}`, "Matchmaking");
         return res.status(500).json({ error: "Internal Server Error" });
       }
-
-      res.status(204).json({
-        id: sessionId,
-        ownerId: uuid().replace(/-/gi, "").toUpperCase(),
-        ownerName: "[DS]fortnite-liveeugcec1c2e30ubrcore0a-z8hj-1968",
-        serverName: "[DS]fortnite-liveeugcec1c2e30ubrcore0a-z8hj-1968",
-        serverAddress: serverAddress,
-        serverPort: serverPort,
-        maxPublicPlayers: 220,
-        openPublicPlayers: 175,
-        maxPrivatePlayers: 0,
-        openPrivatePlayers: 0,
-        attributes: {
-          REGION_s: "EU",
-          GAMEMODE_s: "FORTATHENA",
-          ALLOWBROADCASTING_b: true,
-          SUBREGION_s: "GB",
-          DCID_s: "FORTNITE-LIVEEUGCEC1C2E30UBRCORE0A-14840880",
-          tenant_s: "Fortnite",
-          MATCHMAKINGPOOL_s: "Any",
-          STORMSHIELDDEFENSETYPE_i: 0,
-          HOTFIXVERSION_i: 0,
-          PLAYLISTNAME_s: "Playlist_DefaultSolo",
-          SESSIONKEY_s: uuid().replace(/-/gi, "").toUpperCase(),
-          TENANT_s: "Fortnite",
-          BEACONPORT_i: 15009,
-        },
-        publicPlayers: [],
-        privatePlayers: [],
-        totalPlayers: 45,
-        allowJoinInProgress: false,
-        shouldAdvertise: false,
-        isDedicated: false,
-        usesStats: false,
-        allowInvites: false,
-        usesPresence: false,
-        allowJoinViaPresence: true,
-        allowJoinViaPresenceFriendsOnly: false,
-        buildUniqueId: req.cookies["currentbuildUniqueId"] || "0",
-        lastUpdated: new Date().toISOString(),
-        started: false,
-      });
     }
   );
 }

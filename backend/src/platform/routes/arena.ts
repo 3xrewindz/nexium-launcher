@@ -86,7 +86,15 @@ export default function arenaRoutes(): Router {
       const serviceKey = process.env.GAME_SERVER_API_KEY;
       const providedKey = req.headers["x-ogfn-service-key"];
       const isService = Boolean(serviceKey && providedKey && providedKey === serviceKey);
+      const allowClientReports = process.env.ALLOW_CLIENT_MATCH_REPORTS === "true";
 
+      if (!isService && !allowClientReports) {
+        res.status(403).json({
+          error:
+            "Arena results are accepted only from the trusted game service. Client-reported stats cannot award points.",
+        });
+        return;
+      }
       if (!isService) {
         await new Promise<void>((resolve, reject) => {
           requireAuth(req, res, (error?: any) => (error ? reject(error) : resolve()));
@@ -98,6 +106,9 @@ export default function arenaRoutes(): Router {
       const eliminations = intParam(req.body.eliminations, "eliminations", 0, 99);
       const playlist = optionalString(req.body.playlist, "playlist", 64) || "playlist_defaultsolo";
       const clientMatchId = optionalString(req.body.clientMatchId, "clientMatchId", 128) || null;
+      if (isService && (!clientMatchId || clientMatchId.length < 8)) {
+        throw new ValidationError("clientMatchId is required for trusted Arena reports");
+      }
 
       let userId = req.auth?.id;
       if (isService) {

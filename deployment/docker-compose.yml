@@ -1,0 +1,106 @@
+name: ogfn
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ogfn}
+      POSTGRES_USER: ${POSTGRES_USER:-ogfn}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deployment/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ogfn} -d ${POSTGRES_DB:-ogfn}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 5555
+      DATABASE_URL: postgres://${POSTGRES_USER:-ogfn}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ogfn}
+      XMPP_PORT: 5433
+      MATCHMAKER_PORT: 5135
+      PGSSLMODE: disable
+      ENABLE_LOGS: "true"
+      LOG_DIR: /app/backend/logs
+    ports:
+      # Game/launcher WebSocket services. API stays private behind Caddy.
+      - "5434:5433"
+      - "5135:5135"
+    volumes:
+      - backend_logs:/app/backend/logs
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:5555/api/v1/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    networks:
+      - internal
+
+  web:
+    build:
+      context: ..
+      dockerfile: website/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in deployment/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in deployment/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - internal
+
+  # Optional: reachable only from the VPS itself at http://127.0.0.1:3001.
+  # docker compose --profile monitoring up -d
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - uptime_data:/app/data
+    networks:
+      - internal
+
+volumes:
+  pgdata:
+  backend_logs:
+  caddy_data:
+  caddy_config:
+  uptime_data:
+
+networks:
+  internal:
+    driver: bridge

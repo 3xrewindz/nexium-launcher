@@ -48,6 +48,8 @@ export default async function Athena(
 
     userProfiles.items = { ...userProfiles.items, ...cosmeticToMerge };
     userProfiles.stats.attributes.season_num = season as number;
+    // The Battle Pass is free for every Nexium account.
+    userProfiles.stats.attributes.book_purchased = true;
 
     const applyProfileChanges = [
       {

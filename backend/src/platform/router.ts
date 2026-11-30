@@ -4,7 +4,9 @@ import publicRoutes from "./routes/public";
 import arenaRoutes from "./routes/arena";
 import socialRoutes from "./routes/social";
 import launcherRoutes from "./routes/launcher";
+import matchmakingRoutes from "./routes/matchmaking";
 import adminRoutes from "./routes/admin";
+import rewardRoutes from "./routes/rewards";
 
 /**
  * OGFN platform API. Mounted at /api/v1, separate from the Fortnite game
@@ -32,8 +34,10 @@ export default function platformRouter(): Router {
   router.use("/auth", authRoutes());
   router.use("/", publicRoutes());
   router.use("/arena", arenaRoutes());
+  router.use("/", rewardRoutes());
   router.use("/", socialRoutes());
   router.use("/launcher", launcherRoutes());
+  router.use("/", matchmakingRoutes());
   router.use("/admin", adminRoutes());
 
   router.use((_req, res) => {

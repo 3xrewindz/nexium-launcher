@@ -1,4 +1,5 @@
 export interface AuthorizationPayload {
+  ticketId?: string;
   accountId: string;
   timestamp: string;
   accessToken: string;

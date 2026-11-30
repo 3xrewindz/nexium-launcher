@@ -14,6 +14,7 @@ const netSetup = require("./net-setup");
 const { launchFortnite } = require("./launch-game");
 const { installCustomPaks } = require("./custom-paks");
 const { resolveBuildNumber } = require("./launch-profiles");
+const { validateInstallation } = require("./build-detect");
 const { buildGameLaunchArgs } = require("./auth-launch");
 const { ensureGameserver, stopGameserver } = require("./gameserver-host");
 const { isProcessRunning, isFortniteGameRunning } = require("./process-utils");
@@ -638,9 +639,10 @@ const BUILD_MANIFEST = {
 
   c2s1: ["https://fn-builds.repressoh.it/11.31.rar", "https://public.simplyblk.xyz/11.31.rar"],
   c2s2: [
-    // Fortnite 12.50 / CL-13137020. FortForge serves the full 29.4 GB 7z
-    // archive (the direct URL has no extension; the downloader detects the
-    // 7z header and renames it before extraction).
+    // Fortnite 12.50 / CL-13137020. This Google Drive object was verified to
+    // return the real 36,814,181,483-byte RAR with Range support; the archive
+    // begins with the Rar! signature. confirm=t is required for large files.
+    "https://drive.usercontent.google.com/download?id=15ijQ8gb_ylzhx8ihLvQm6IPB4uYP5tlB&export=download&confirm=t",
     "https://dl.fortforge.co.uk/download/df73ebda-c4be-4710-b46c-d3c2836ad7d6/build",
     "https://fn-builds.repressoh.it/12.50.zip",
   ],
@@ -729,7 +731,7 @@ function cleanupDownload(seasonId, { deleteZip = true } = {}) {
   try { dl.res?.destroy(); } catch { /* already closed */ }
   try { dl.file?.close(); } catch { /* already closed */ }
   try { dl.child?.kill(); } catch { /* already dead */ }
-  if (deleteZip && dl.zipPath && fs.existsSync(dl.zipPath)) {
+  if (deleteZip && !dl.imported && dl.zipPath && fs.existsSync(dl.zipPath)) {
     try { fs.rmSync(dl.zipPath); } catch { /* locked; leave it */ }
   }
   activeDownloads.delete(seasonId);
@@ -915,12 +917,82 @@ ipcMain.handle("version:verify", (_e, id) => {
   const cfg = loadConfig();
   const versions = cfg.versions || [];
   const v = versions.find((x) => x.id === id);
-  if (!v) return { ok: false };
-  const exePath = findShippingExe(v.root);
+  if (!v) return { ok: false, reason: "This build is not in your library." };
+  const report = validateInstallation(v.root);
+  const exePath = report.executable || findShippingExe(v.root);
   v.exePath = exePath || "";
-  v.verified = !!exePath;
+  v.verified = Boolean(report.valid && exePath);
+  v.checks = report.checks || [];
+  v.paks = report.paks || 0;
+  v.verifiedAt = new Date().toISOString();
   saveConfig({ ...cfg, versions });
-  return { ok: v.verified, version: v };
+  return {
+    ok: v.verified,
+    version: v,
+    checks: v.checks,
+    paks: v.paks,
+    reason: v.verified
+      ? `Verified ${report.paks} content packages and the game executable.`
+      : (report.checks || []).find((check) => check.required && !check.ok)?.detail ||
+        "FortniteClient-Win64-Shipping.exe was not found.",
+  };
+});
+
+// Import an archive the player already downloaded. This is deliberately a
+// first-class library path: public mirrors come and go, but the launcher can
+// still extract, verify and select a real build without a web browser detour.
+ipcMain.handle("version:importArchive", async (_e, season) => {
+  if (!season?.id) return { ok: false, reason: "Invalid season." };
+  if (activeDownloads.has(season.id)) return { ok: false, reason: "This build is already being installed." };
+
+  const picked = await dialog.showOpenDialog(win, {
+    title: `Import ${season.label} archive (v${season.build})`,
+    properties: ["openFile"],
+    filters: [
+      { name: "Game archive", extensions: ["zip", "rar", "7z"] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+  if (picked.canceled || !picked.filePaths[0]) return { ok: false, cancelled: true };
+
+  const archivePath = picked.filePaths[0];
+  const installDir = path.join(getInstallRoot(), season.folder || season.id);
+  fs.mkdirSync(installDir, { recursive: true });
+  activeDownloads.set(season.id, { cancelled: false, zipPath: archivePath, imported: true });
+  try {
+    sendSeasonProgress(season.id, { phase: "extracting" });
+    await extractArchive(archivePath, installDir, season.id);
+    sendSeasonProgress(season.id, { phase: "verifying" });
+    const version = registerVersion(installDir, {
+      seasonId: season.id,
+      seasonLabel: season.label,
+      build: season.build,
+      chapter: season.chapter,
+    });
+    const report = validateInstallation(installDir);
+    version.verified = Boolean(report.valid);
+    version.checks = report.checks || [];
+    version.paks = report.paks || 0;
+    version.verifiedAt = new Date().toISOString();
+    if (!version.verified) {
+      throw new Error(
+        (report.checks || []).find((check) => check.required && !check.ok)?.detail ||
+          "The archive did not contain a complete Fortnite installation."
+      );
+    }
+    const cfg = loadConfig();
+    const versions = (cfg.versions || []).filter((x) => x.seasonId !== season.id);
+    versions.push(version);
+    saveConfig({ ...cfg, versions, selectedVersion: version.id, gamePath: version.exePath });
+    activeDownloads.delete(season.id);
+    sendSeasonProgress(season.id, { phase: "done" });
+    return { ok: true, version };
+  } catch (error) {
+    const cancelled = activeDownloads.get(season.id)?.cancelled || /cancelled/i.test(error.message);
+    cleanupDownload(season.id, { deleteZip: false });
+    sendSeasonProgress(season.id, { phase: cancelled ? "cancelled" : "error", reason: error.message });
+    return { ok: false, cancelled, reason: error.message };
+  }
 });
 
 ipcMain.handle("version:select", (_e, id) => {
@@ -945,58 +1017,42 @@ ipcMain.handle("version:remove", (_e, id) => {
   return { ok: true };
 });
 
-// ---- Announcement (website first, then the local backend MOTD) ----
-async function fetchWebsiteAnnouncement() {
+// ---- Central announcements and news (website only) ----
+async function fetchWebsiteContent() {
   const base = String(process.env.NEXIUM_WEBSITE_URL || "https://nexiumfn.vercel.app").replace(/\/+$/, "");
   try {
-    const response = await fetch(`${base}/api/v1/launcher/announcements`, {
-      headers: { Accept: "application/json", "User-Agent": "Nexium-Launcher/1.0" },
-      signal: AbortSignal.timeout(2500),
-    });
-    if (!response.ok) return null;
-    const payload = await response.json();
-    if (payload?.maintenance) {
-      return {
-        online: true,
-        maintenance: true,
-        text: payload.maintenanceMessage || "Nexium is in maintenance mode. Check back shortly.",
-      };
-    }
-    if (payload?.announcement?.text) {
-      return { online: true, maintenance: false, text: payload.announcement.text };
-    }
-  } catch {
-    // The local backend MOTD remains available when the website is offline.
+    const headers = { Accept: "application/json", "User-Agent": "Nexium-Launcher/1.0" };
+    const [announcementResponse, newsResponse] = await Promise.all([
+      fetch(`${base}/api/v1/launcher/announcements`, { headers, signal: AbortSignal.timeout(8000) }),
+      fetch(`${base}/api/v1/launcher/news`, { headers, signal: AbortSignal.timeout(8000) }),
+    ]);
+    if (!announcementResponse.ok) throw new Error(`announcements returned HTTP ${announcementResponse.status}`);
+    const payload = await announcementResponse.json();
+    const newsPayload = newsResponse.ok ? await newsResponse.json() : { posts: [] };
+    const announcements = Array.isArray(payload?.announcements) ? payload.announcements : [];
+    const news = Array.isArray(newsPayload?.posts) ? newsPayload.posts : [];
+    return {
+      online: true,
+      maintenance: Boolean(payload?.maintenance),
+      maintenanceMessage: payload?.maintenanceMessage || "",
+      announcements,
+      news,
+      // Backwards-compatible field for older renderers.
+      text: announcements[0]?.summary || "",
+      fetchedAt: new Date().toISOString(),
+    };
+  } catch (error) {
+    return {
+      online: false,
+      maintenance: false,
+      announcements: [],
+      news: [],
+      error: error.message || "Nexium content could not be loaded",
+    };
   }
-  return null;
 }
 
-ipcMain.handle("announcement:get", async () => {
-  const website = await fetchWebsiteAnnouncement();
-  if (website) return website;
-  const base = getBackendBase();
-  return new Promise((resolve) => {
-    const req = http.get(`${base}/ogfn-panel/api/motd`, (res) => {
-      let data = "";
-      res.on("data", (c) => (data += c));
-      res.on("end", () => {
-        try {
-          const m = JSON.parse(data);
-          resolve({ online: true, text: m.enabled ? m.text : "" });
-        } catch {
-          resolve({ online: true, text: "" });
-        }
-      });
-    });
-    req.on("error", () =>
-      resolve({ online: false, text: "Local services are offline. Nexium restarts them automatically on the next Play." })
-    );
-    req.setTimeout(1500, () => {
-      req.destroy();
-      resolve({ online: false, text: "Local services are offline. Nexium restarts them automatically on the next Play." });
-    });
-  });
-});
+ipcMain.handle("announcement:get", () => fetchWebsiteContent());
 
 // ---- Small HTTP helper (GET/POST JSON to the backend) ----
 function backendRequest(method, pathName, body) {

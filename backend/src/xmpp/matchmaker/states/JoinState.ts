@@ -1,14 +1,12 @@
 import crypto from "crypto";
-import { IServer } from "../../../models/Servers";
+import { ServerRow } from "../../../platform/matchmakingService";
 
-export default function JoinState(lowestPlayerCountServer: IServer): string {
-  const md5 = crypto.createHash("md5");
-  const matchId = md5.update("2", "utf8").digest("hex");
-
+export default function JoinState(server: ServerRow, sessionId: string): string {
+  const matchId = crypto.createHash("md5").update(String(sessionId)).digest("hex");
   return JSON.stringify({
     payload: {
       matchId,
-      sessionId: lowestPlayerCountServer.sessionId,
+      sessionId,
       joinDelaySec: 3,
     },
     name: "Play",

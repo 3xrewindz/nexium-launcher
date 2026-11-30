@@ -60,6 +60,12 @@ export async function cosmeticsCatalog(force = false): Promise<CosmeticCatalogIt
     const backendValue = String(row?.type?.backendValue || "").trim();
     const id = String(row?.id || "").trim();
     if (!backendValue || !id) continue;
+    // 12.50 only ships Athena cosmetics up to Chapter 2 Season 2.
+    if (!backendValue.startsWith("Athena")) continue;
+    const introductionChapter = Number(row?.introduction?.chapter);
+    const introductionSeason = Number(row?.introduction?.season);
+    if (Number.isFinite(introductionChapter) && introductionChapter > 2) continue;
+    if (introductionChapter === 2 && Number.isFinite(introductionSeason) && introductionSeason > 2) continue;
     const templateId = `${backendValue}:${id}`;
     if (seen.has(templateId)) continue;
     seen.add(templateId);
@@ -95,7 +101,7 @@ export async function grantCosmetics(
 ): Promise<{ granted: number; skipped: number; totalOwned: number }> {
   const unique = [...new Set(templateIds.map((id) => String(id).trim()).filter(Boolean))];
   if (!unique.length) throw new ClientError("Choose at least one cosmetic", 400);
-  // The full Fortnite catalogue is currently ~17k entries; leave headroom for growth.
+  // The 12.50-compatible catalogue is ~4.4k Athena entries; leave headroom.
   if (unique.length > 30000) throw new ClientError("Too many cosmetics in one request", 400);
   for (const templateId of unique) {
     if (!TEMPLATE_RE.test(templateId)) throw new ClientError(`Invalid cosmetic template: ${templateId}`, 400);

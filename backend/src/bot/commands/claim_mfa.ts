@@ -38,9 +38,9 @@ export default class MatchmakingBan extends BaseCommand {
         .setDescription("Unable to find your account, Please try again.")
         .setColor("#FF0000")
         .setFooter({
-          text: "Sirius",
+          text: "Nexium",
           iconURL:
-            "https://media.discordapp.net/attachments/1168987546643083266/1179414939060940861/fe0a0428f7b2db2154cf9ced998e9617.png",
+            "https://nexiumfn.vercel.app/assets/nexium-logo.png",
         })
         .setTimestamp();
 
@@ -53,9 +53,9 @@ export default class MatchmakingBan extends BaseCommand {
         .setDescription(`You can only use this command in <#${channelId}>`)
         .setColor("#F01414")
         .setFooter({
-          text: "Sirius",
+          text: "Nexium",
           iconURL:
-            "https://media.discordapp.net/attachments/1168987546643083266/1179414939060940861/fe0a0428f7b2db2154cf9ced998e9617.png",
+            "https://nexiumfn.vercel.app/assets/nexium-logo.png",
         })
         .setTimestamp();
 
@@ -101,9 +101,9 @@ export default class MatchmakingBan extends BaseCommand {
       .setDescription(`Successfully Claimed MFA for the user ${user.username}.`)
       .setColor("#F01414")
       .setFooter({
-        text: "Sirius",
+        text: "Nexium",
         iconURL:
-          "https://media.discordapp.net/attachments/1168987546643083266/1179414939060940861/fe0a0428f7b2db2154cf9ced998e9617.png",
+          "https://nexiumfn.vercel.app/assets/nexium-logo.png",
       })
       .setTimestamp();
 

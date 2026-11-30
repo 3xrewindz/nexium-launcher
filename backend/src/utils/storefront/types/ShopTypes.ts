@@ -5,7 +5,7 @@ export interface ShopItem {
   id: string;
   item: string;
   name: string;
-  items: string;
+  items: string | { item: string }[];
   price: number;
   rarity: number;
   displayAssetPath?: string;

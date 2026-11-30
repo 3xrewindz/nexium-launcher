@@ -14,7 +14,7 @@ export default function initRoute(router: Router) {
             roomName: "fortnite",
             currentMemberCount: Saves.ConnectedClients.size,
             maxMembersCount: 7777,
-            publicFacingShardName: "Sirius Global Chat Room",
+            publicFacingShardName: "Nexium Global Chat Room",
           },
         ],
         founderChatRooms: [],

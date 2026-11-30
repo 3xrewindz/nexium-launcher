@@ -5,85 +5,100 @@ import { IncomingHttpHeaders } from "http";
 import log from "../../../utils/log";
 import SendMessage from "../modules/SendMessage";
 import ConnectingState from "../states/ConnectingState";
-import WaitingState from "../states/WaitingState";
 import QueuedState from "../states/QueuedState";
-import CheckServerAvailability from "../modules/CheckServerAvailability";
+import SessionAssignmentState from "../states/SessionAssignmentState";
+import JoinState from "../states/JoinState";
+import {
+  cancelTicket,
+  getAssignment,
+  getTicketForAccount,
+  queueSnapshot,
+} from "../../../platform/matchmakingService";
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export default {
   async handleMessage(
     socket: WebSocket,
     request: express.Request,
     headers: IncomingHttpHeaders
-  ) {
-    (global as any).MMClients.push({
-      socket,
-    });
+  ): Promise<void> {
+    (global as any).MMClients?.push({ socket });
 
     const authorization = await HandleAuth.handleAuth(socket, headers);
+    if (!authorization?.ticketId) {
+      if (socket.readyState === WebSocket.OPEN) socket.close(3000, "Invalid matchmaking ticket");
+      return;
+    }
 
-    console.log(socket.readyState);
+    let leftQueue = false;
+    const deadline = Date.now() + 10 * 60 * 1000;
+    socket.on("close", () => {
+      if (!leftQueue) {
+        // The player closed the game before being matched. Do not keep a
+        // phantom queue entry that could be allocated to a server.
+        void cancelTicket(authorization.ticketId, authorization.accountId).catch(() => undefined);
+      }
+    });
 
-    while (socket.readyState === socket.OPEN) {
-      try {
-        const connectingState = await SendMessage(
-          socket,
-          ConnectingState(),
-          200
-        );
-        const waitingState = await SendMessage(socket, WaitingState(), 1000);
+    try {
+      await SendMessage(socket, ConnectingState(), 120);
 
-        await Promise.all([connectingState, waitingState]);
+      while (socket.readyState === WebSocket.OPEN && Date.now() < deadline) {
+        const ticket = await getTicketForAccount(authorization.ticketId, authorization.accountId);
+        if (!ticket) break;
 
-        if (authorization === null) {
-          socket.terminate();
+        if (ticket.status === "matched") {
+          const assignment = await getAssignment(ticket);
+          if (!assignment) {
+            log.error(
+              `Ticket ${ticket.ticket_id} is matched but its server is missing.`,
+              "Matchmaker"
+            );
+            socket.close(3000, "Assigned server is unavailable");
+            return;
+          }
+          leftQueue = true;
+          await SendMessage(
+            socket,
+            SessionAssignmentState(assignment.sessionId),
+            250
+          );
+          await SendMessage(
+            socket,
+            JoinState(assignment.server, assignment.sessionId),
+            250
+          );
+          // Keep the socket alive: the client can finish session negotiation
+          // without being disconnected before it reads the Play message.
           return;
         }
 
-        (global as any).MMUser.push({
-          socket,
-          playlist: authorization.playlist,
-          buildId: authorization.buildId,
-          region: authorization.region,
-          accountId: authorization.accountId,
-          customKey: authorization.customKey,
-        });
+        if (ticket.status === "cancelled" || ticket.status === "expired") {
+          socket.close(3000, "Matchmaking ticket is no longer active");
+          return;
+        }
 
-        const queuedState = await SendMessage(
-          socket,
-          await QueuedState(socket),
-          10000
+        const snapshot = await queueSnapshot(
+          ticket.region,
+          ticket.playlist,
+          ticket.build_id
         );
-        const serverAvailability = await CheckServerAvailability(
+        await SendMessage(
           socket,
-          authorization
+          QueuedState({
+            ticketId: ticket.ticket_id,
+            queued: snapshot.queued,
+            estimatedWaitSec: snapshot.estimatedWaitSec,
+          }),
+          1000
         );
-
-        await Promise.all([queuedState, serverAvailability]);
-        break;
-      } catch (error) {
-        log.error(`Error handling WebSocket message: ${error}`, "Matchmaker");
       }
-    }
-
-    if (socket.readyState === socket.CLOSING)
-      return socket.close(1000, "WebSocket has been closed by Client.");
-
-    if (socket.readyState === socket.CLOSED) return socket.terminate();
-
-  socket.on("message", async (req: WebSocket.Data | string) => {
-    try {
-      let chunk: string =
-        req instanceof Buffer ? req.toString() : (req as string);
-
-      console.log(`Received Message: ${chunk}`, "Matchmaker");
-
-      await new Promise<void>((resolve, reject) => {
-        socket.once("message", resolve);
-        socket.once("error", reject);
-      });
     } catch (error) {
-      console.error(`Error handling message: ${error}`, "Matchmaker");
+      log.error(`Error handling WebSocket message: ${(error as Error).message}`, "Matchmaker");
+      if (socket.readyState === WebSocket.OPEN) socket.close(1011, "Matchmaking error");
     }
-  });
   },
 };

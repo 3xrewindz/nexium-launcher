@@ -121,6 +121,9 @@ export async function createAccount(input: {
     }
   });
 
+  const { ensureBattlePassAccess } = await import("./rewardService");
+  await ensureBattlePassAccess(accountId);
+
   return { id, accountId };
 }
 

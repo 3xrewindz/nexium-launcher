@@ -1,53 +1,25 @@
-import { DateTime } from "luxon";
-import { AuthorizationPayload } from "../../../interface";
-import crypto from "node:crypto";
-import WebSocket from "ws";
+import crypto from "crypto";
 
-(global as any).queuedPlayers = 0;
-
-export default async function QueuedState(socket: WebSocket): Promise<string> {
-  const users: AuthorizationPayload[] = (global as any).MMUser;
-  const ticket: string = crypto
-    .createHash("md5")
-    .update(`1${DateTime.now()}`)
-    .digest("hex");
-
-  const userMap = new Map<string, number>();
-
-  users.forEach((userData) => {
-    const key = `${userData.playlist}-${userData.region}-${userData.customKey}-${userData.buildId}`;
-    const count = userMap.get(key) || 0;
-    userMap.set(key, count + 1);
+/**
+ * A truthful queue status. The count comes from the central database, not a
+ * process-local counter, and there is no artificial "player" added.
+ */
+export default function QueuedState(input: {
+  ticketId: string;
+  queued: number;
+  estimatedWaitSec: number;
+}): string {
+  return JSON.stringify({
+    payload: {
+      ticketId: crypto
+        .createHash("md5")
+        .update(String(input.ticketId))
+        .digest("hex"),
+      queuedPlayers: Math.max(0, input.queued),
+      estimatedWaitSec: Math.max(1, input.estimatedWaitSec),
+      status: {},
+      state: "Queued",
+    },
+    name: "StatusUpdate",
   });
-
-  users.map((userData) => {
-    const key = `${userData.playlist}-${userData.region}-${userData.customKey}-${userData.buildId}`;
-    const matches = userMap.get(key) || 0;
-    const estimatedWaitSec = matches * 2;
-
-    (global as any).queuedPlayers += matches;
-
-    if ((global as any).queuedPlayers >= 100) return socket.terminate();
-
-    setTimeout(() => {
-      return {
-        payload: {
-          ticketId: ticket,
-          queuedPlayers: matches,
-          estimatedWaitSec: estimatedWaitSec,
-          status: {},
-          state: "Queued",
-        },
-        name: "StatusUpdate",
-      };
-    }, 2000);
-  });
-
-  await sleep(2000);
-
-  return "";
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

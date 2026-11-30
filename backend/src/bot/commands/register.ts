@@ -73,9 +73,9 @@ export default class RegisterCommand extends BaseCommand {
         .setDescription("You have already registered an account.")
         .setColor("#F01414")
         .setFooter({
-          text: "Sirius",
+          text: "Nexium",
           iconURL:
-            "https://media.discordapp.net/attachments/1168987546643083266/1179414939060940861/fe0a0428f7b2db2154cf9ced998e9617.png",
+            "https://nexiumfn.vercel.app/assets/nexium-logo.png",
         })
         .setTimestamp();
 
@@ -88,9 +88,9 @@ export default class RegisterCommand extends BaseCommand {
         .setDescription(`You can only use this command in <#${channelId}>`)
         .setColor("#F01414")
         .setFooter({
-          text: "Sirius",
+          text: "Nexium",
           iconURL:
-            "https://media.discordapp.net/attachments/1168987546643083266/1179414939060940861/fe0a0428f7b2db2154cf9ced998e9617.png",
+            "https://nexiumfn.vercel.app/assets/nexium-logo.png",
         })
         .setTimestamp();
 
@@ -107,9 +107,9 @@ export default class RegisterCommand extends BaseCommand {
         .setDescription("The provided email or username is already in use.")
         .setColor("#F01414")
         .setFooter({
-          text: "Sirius",
+          text: "Nexium",
           iconURL:
-            "https://media.discordapp.net/attachments/1168987546643083266/1179414939060940861/fe0a0428f7b2db2154cf9ced998e9617.png",
+            "https://nexiumfn.vercel.app/assets/nexium-logo.png",
         })
         .setTimestamp();
 
@@ -176,9 +176,9 @@ export default class RegisterCommand extends BaseCommand {
           }
         )
         .setFooter({
-          text: "Sirius",
+          text: "Nexium",
           iconURL:
-            "https://media.discordapp.net/attachments/1168987546643083266/1179414939060940861/fe0a0428f7b2db2154cf9ced998e9617.png",
+            "https://nexiumfn.vercel.app/assets/nexium-logo.png",
         })
         .setTimestamp();
 
@@ -194,9 +194,9 @@ export default class RegisterCommand extends BaseCommand {
           inline: false,
         })
         .setFooter({
-          text: "Sirius",
+          text: "Nexium",
           iconURL:
-            "https://media.discordapp.net/attachments/1168987546643083266/1179414939060940861/fe0a0428f7b2db2154cf9ced998e9617.png",
+            "https://nexiumfn.vercel.app/assets/nexium-logo.png",
         })
         .setTimestamp();
 
@@ -210,9 +210,9 @@ export default class RegisterCommand extends BaseCommand {
         .setDescription("Failed to register account, please try again.")
         .setColor("#F01414")
         .setFooter({
-          text: "Sirius",
+          text: "Nexium",
           iconURL:
-            "https://media.discordapp.net/attachments/1168987546643083266/1179414939060940861/fe0a0428f7b2db2154cf9ced998e9617.png",
+            "https://nexiumfn.vercel.app/assets/nexium-logo.png",
         })
         .setTimestamp();
 
