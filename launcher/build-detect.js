@@ -37,7 +37,25 @@ function isFile(target) {
 function resolveInstallRoot(input) {
   if (!input) return null;
   const candidates = [];
-  const base = path.resolve(String(input));
+  let base = path.resolve(String(input));
+
+  // The launcher stores the executable the player selected. A Library verify
+  // must accept that exact path, not only a folder, so walk up to the install
+  // root before applying the folder checks.
+  try {
+    if (fs.statSync(base).isFile()) {
+      base = path.dirname(base);
+      for (let depth = 0; depth < 4; depth += 1) {
+        if (isDir(path.join(base, "FortniteGame"))) return base;
+        const parent = path.dirname(base);
+        if (parent === base) break;
+        base = parent;
+      }
+    }
+  } catch {
+    /* fall through to the folder checks */
+  }
+
   const name = path.basename(base);
 
   if (name.toLowerCase().startsWith("fortnitegame")) candidates.push(path.dirname(base));
