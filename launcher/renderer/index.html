@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://fortnite-api.com https://cdn2.unrealengine.com https://cdn.discordapp.com data:;" />
+    <title>Nexium</title>
+    <link rel="icon" href="icon.png" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- Frameless drag region + window controls -->
+    <div class="titlebar">
+      <div class="titlebar-drag"></div>
+      <div class="titlebar-controls">
+        <button id="btnMin" class="win-btn" aria-label="Minimize">&#8211;</button>
+        <button id="btnClose" class="win-btn close" aria-label="Close">&#10005;</button>
+      </div>
+    </div>
+
+    <!-- BOOT / LOADING -->
+    <div id="boot" class="boot">
+      <div class="boot-inner">
+        <img class="boot-mark" src="icon.png" alt="" />
+        <div class="boot-word">NEXIUM</div>
+        <div class="boot-status" id="bootStatus">Starting local services…</div>
+        <div class="boot-track"><div class="boot-bar"></div></div>
+        <div class="boot-foot">Chapter 2 Season 2 · Local</div>
+      </div>
+    </div>
+
+        <!-- SIGN IN (Discord only) -->
+    <div id="onboarding" class="onboarding hidden">
+      <div class="signin-card">
+        <h1 class="signin-title">Welcome to Nexium</h1>
+        <p class="signin-sub">Please connect your Discord account to use our services.</p>
+        <button type="button" id="discordSignIn" class="discord-auth-btn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5c2.3-.9 4.7-.9 7 0 1.7 2.4 2.8 5.4 3.2 9.1-1.6 1.5-3.2 2.3-4.8 2.8l-.9-1.5c.8-.3 1.5-.7 2.2-1.2-2.8 1.2-5.6 1.2-8.4 0 .7.5 1.4.9 2.2 1.2l-.9 1.5c-1.6-.5-3.2-1.3-4.8-2.8.4-3.7 1.5-6.7 3.2-9.1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="9.4" cy="12.2" r="1.15" fill="currentColor"/><circle cx="14.6" cy="12.2" r="1.15" fill="currentColor"/></svg>
+          Authenticate with Discord
+        </button>
+        <div id="obError" class="signin-error"></div>
+        <button type="button" id="signinHelp" class="signin-help">Not working properly?</button>
+      </div>
+    </div>
+
+<!-- MAIN LAUNCHER -->
+    <div id="launcher" class="launcher hidden">
+      <aside class="rail">
+        <div class="rail-logo"><img src="logo-mark.png" alt="Nexium" /></div>
+        <button id="railKill" class="rail-btn rail-kill" data-tip="Kill Fortnite" aria-label="Kill Fortnite">
+          <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2v8" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+            <circle cx="12" cy="14" r="7" fill="none" stroke="currentColor" stroke-width="1.75"/>
+            <path d="M9.5 14h5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <nav class="rail-nav">
+          <button class="rail-btn active" data-view="home" data-tip="Home">
+            <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 3l8 7.5V20a1 1 0 01-1 1h-5v-6H10v6H5a1 1 0 01-1-1v-9.5z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="rail-btn" data-view="library" data-tip="Library">
+            <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h12a1 1 0 011 1v15H6.5A2.5 2.5 0 014 17.5v-12A1.5 1.5 0 015.5 4z" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M9 4v15M13 8h4M13 12h4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+          </button>
+          <button class="rail-btn" data-view="changelog" data-tip="News">
+            <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M8 9h8M8 13h8M8 17h5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>
+          </button>
+          <button class="rail-btn" data-view="cosmetics" data-tip="Cosmetics">
+            <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.2 6.8H21l-5.5 4.2 2.1 6.5L12 16.8 6.4 19.5l2.1-6.5L3 8.8h6.8L12 2z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/></svg>
+          </button>
+        </nav>
+        <button id="railDiscord" class="rail-btn rail-discord" data-tip="NexiumFN Discord">
+          <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8.5 5.5c2.3-.9 4.7-.9 7 0 1.7 2.4 2.8 5.4 3.2 9.1-1.6 1.5-3.2 2.3-4.8 2.8l-.9-1.5c.8-.3 1.5-.7 2.2-1.2-2.8 1.2-5.6 1.2-8.4 0 .7.5 1.4.9 2.2 1.2l-.9 1.5c-1.6-.5-3.2-1.3-4.8-2.8.4-3.7 1.5-6.7 3.2-9.1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            <circle cx="9.4" cy="12.2" r="1.15" fill="currentColor"/>
+            <circle cx="14.6" cy="12.2" r="1.15" fill="currentColor"/>
+          </svg>
+        </button>
+
+        <button id="railSettings" class="rail-btn rail-settings" data-tip="Settings">
+          <svg class="rail-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+        </button>
+      </aside>
+
+      <main class="stage">
+        <div class="stage-bg"></div>
+        <div class="stage-overlay"></div>
+
+        <!-- HOME -->
+        <div class="stage-view active" id="view-home">
+          <div class="home-bottom">
+            <div class="announcement">
+              <svg class="announce-megaphone" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 10v4h4l5 4V6L7 10H3z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>
+                <path d="M16 8.5a4.5 4.5 0 010 7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/>
+              </svg>
+              <div class="announce-content">
+                <div class="announce-title">Announcement</div>
+                <div class="announce-body" id="announceBody">Loading…</div>
+              </div>
+            </div>
+
+            <div class="play-area">
+              <button id="launchBtn" class="nova-play-btn">
+                <svg class="play-dl-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M8 11l4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <div class="play-text">
+                  <span id="launchText">Download</span>
+                  <span id="launchSub">Select a season in Library</span>
+                </div>
+              </button>
+              <button id="modsWrench" class="nova-tool-btn" title="Mods">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14.7 6.3a3.2 3.2 0 00-4.5 4.5l-5.8 5.8a1.5 1.5 0 002.1 2.1l5.8-5.8a3.2 3.2 0 004.5-4.5L16 5.2l-1.3 1.1z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIBRARY -->
+        <div class="stage-view panel-view library-view" id="view-library">
+          <div class="view-head library-head">
+            <div>
+              <h2 class="view-title">Library</h2>
+              <p class="lib-hint">Nexium plays your verified <b>Chapter 2 Season 2</b> build. Use <b>Locate</b> if the folder moves.</p>
+            </div>
+          </div>
+          <div id="seasonGrid" class="season-grid"></div>
+        </div>
+
+        <!-- NEWS -->
+        <div class="stage-view panel-view news-view" id="view-changelog">
+          <h2 class="view-title">News</h2>
+          <div class="news-feed" id="changelogList"></div>
+        </div>
+
+        <!-- COSMETICS -->
+        <div class="stage-view panel-view cosmetics-view" id="view-cosmetics">
+          <div class="view-head cosmetics-head">
+            <div>
+              <h2 class="view-title">Cosmetics</h2>
+              <p class="lib-hint cosmetics-meta"><span id="cosCount">Loading your locker…</span> · signed in as <b id="cosAccount">your account</b></p>
+            </div>
+            <div class="panel-tabs cos-tabs" id="cosTabs">
+              <button class="cos-tab active" data-type="all">All</button>
+              <button class="cos-tab" data-type="skin">Skins</button>
+              <button class="cos-tab" data-type="pickaxe">Pickaxes</button>
+              <button class="cos-tab" data-type="glider">Gliders</button>
+              <button class="cos-tab" data-type="emote">Emotes</button>
+            </div>
+          </div>
+          <div class="panel-bar cos-toolbar">
+            <input type="search" id="cosSearch" class="panel-input cos-search" placeholder="Search by name…" />
+            <select id="cosSeason" class="panel-input cos-season">
+              <option value="all">All seasons (Ch1 → Ch5)</option>
+            </select>
+          </div>
+          <div id="cosLoading" class="cos-loading hidden">Loading cosmetics…</div>
+          <div id="cosGrid" class="cos-grid"></div>
+        </div>
+      </main>
+    </div>
+
+    <!-- WELCOME (shown once per account) -->
+    <div id="welcome" class="welcome hidden">
+      <div class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+        <div class="welcome-head">
+          <span class="welcome-mark" aria-hidden="true">!</span>
+          <span id="welcomeTitle">WELCOME</span>
+        </div>
+        <div class="welcome-body">
+          <h3>You're in, <span id="welcomeName">player</span>.</h3>
+          <p>Nexium is signed in and your Chapter 2 Season 2 build is ready.</p>
+          <ul>
+            <li>Press <b>Play</b> on the home screen to launch Fortnite.</li>
+            <li>The Cosmetics tab shows only what your account already owns.</li>
+            <li>The item shop refreshes daily at 12:00 UK time.</li>
+          </ul>
+          <button type="button" id="welcomeClose" class="btn primary">Let's play</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SETTINGS -->
+    <div id="settings" class="settings hidden">
+      <div class="settings-card">
+        <div class="settings-head">
+          <div>
+            <h2>Settings &amp; Options</h2>
+            <p class="settings-desc">Customize your Nexium experience here.</p>
+          </div>
+          <button id="settingsClose" class="settings-close" aria-label="Close">&#10005;</button>
+        </div>
+
+        <div class="settings-body">
+          <div class="opt-section">Gameplay Tweaks</div>
+
+          <div class="opt-row">
+            <span class="opt-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.1-2.9 7.3-7 9.5-4.1-2.2-7-5.4-7-9.5V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <div class="opt-text">
+              <div class="opt-title">Mobile Builds</div>
+              <div class="opt-sub">Uses the lower-detail mobile mesh for builds. Saved now, applies once in-game support is ready.</div>
+            </div>
+            <label class="sq-toggle">
+              <input type="checkbox" id="setMobileBuilds" />
+              <span class="sq-box" aria-hidden="true"></span>
+            </label>
+          </div>
+
+          <div class="opt-row">
+            <span class="opt-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="9" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="16" cy="14" r="3.6" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="7" cy="17.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+            </span>
+            <div class="opt-text">
+              <div class="opt-title">Bubble Builds</div>
+              <div class="opt-sub">Shows builds as simple bubbles to cut clutter. Saved now, applies once in-game support is ready.</div>
+            </div>
+            <label class="sq-toggle">
+              <input type="checkbox" id="setBubbleBuilds" />
+              <span class="sq-box" aria-hidden="true"></span>
+            </label>
+          </div>
+
+          <div class="opt-section">Client Preferences</div>
+
+          <div class="opt-row opt-row-stack">
+            <div class="opt-head">
+              <span class="opt-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h10M18 8h2M4 16h4M12 16h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="16" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+              </span>
+              <div class="opt-text">
+                <div class="opt-title">Launcher Scale</div>
+                <div class="opt-sub">Struggling to read the text? Adjust the size of the launcher to make it easier to read.</div>
+              </div>
+              <span class="opt-value" id="scaleValue">100%</span>
+            </div>
+            <input type="range" id="setScale" class="opt-slider" min="85" max="130" step="5" value="100" />
+          </div>
+
+          <div class="opt-row">
+            <span class="opt-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5c2.3-.9 4.7-.9 7 0 1.7 2.4 2.8 5.4 3.2 9.1-1.6 1.5-3.2 2.3-4.8 2.8l-.9-1.5c.8-.3 1.5-.7 2.2-1.2-2.8 1.2-5.6 1.2-8.4 0 .7.5 1.4.9 2.2 1.2l-.9 1.5c-1.6-.5-3.2-1.3-4.8-2.8.4-3.7 1.5-6.7 3.2-9.1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="9.4" cy="12.2" r="1.1" fill="currentColor"/><circle cx="14.6" cy="12.2" r="1.1" fill="currentColor"/></svg>
+            </span>
+            <div class="opt-text">
+              <div class="opt-title">Rich Presence</div>
+              <div class="opt-sub">Show what you are playing on your Discord profile.</div>
+            </div>
+            <label class="sq-toggle">
+              <input type="checkbox" id="setDiscordPresence" checked />
+              <span class="sq-box" aria-hidden="true"></span>
+            </label>
+          </div>
+
+          <div class="opt-row">
+            <span class="opt-icon">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a4 4 0 005.7 0l2.3-2.3a4 4 0 00-5.7-5.7L11 6.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 11a4 4 0 00-5.7 0L6 13.3a4 4 0 005.7 5.7l1.3-1.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </span>
+            <div class="opt-text">
+              <div class="opt-title">Community</div>
+              <div class="opt-sub">Open the NexiumFN Discord server in your browser.</div>
+            </div>
+            <button type="button" id="openCommunity" class="opt-btn">Open</button>
+          </div>
+
+          <div class="opt-section">Your Account</div>
+
+          <div class="account-card">
+            <div class="account-avatar" id="setAvatar">N</div>
+            <div class="account-info">
+              <div class="account-name" id="setUsernameText">Signed out</div>
+              <div class="account-id" id="setAccountId">—</div>
+            </div>
+          </div>
+
+          <div class="settings-meta">
+            <div id="aboutVersion">Nexium —</div>
+            <div class="settings-meta-sub" id="settingsBuild">No build selected</div>
+          </div>
+
+          <button type="button" id="logoutBtn" class="logout-btn">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a1 1 0 011 1v14a1 1 0 01-1 1h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M10 8l-4 4 4 4M6 12h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Log out
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODS MODAL -->
+    <div id="mods" class="settings mods-modal hidden">
+      <div class="settings-card">
+        <div class="settings-head">
+          <h2>Mods</h2>
+          <button id="modsClose" class="win-btn close">&#10005;</button>
+        </div>
+        <p class="hint">Gameplay tweaks applied when you run the game.</p>
+
+        <label class="switch mod-row">
+          <input type="checkbox" id="modEditOnRelease" />
+          <span><b>Edit on Release</b><small>Confirm edits when you let go of the edit key.</small></span>
+        </label>
+        <label class="switch mod-row">
+          <input type="checkbox" id="modInstantReset" />
+          <span><b>Instant Reset</b><small>Reset a structure edit instantly.</small></span>
+        </label>
+        <label class="switch mod-row">
+          <input type="checkbox" id="modSprintDefault" />
+          <span><b>Sprint by Default</b><small>Always sprint without holding the key.</small></span>
+        </label>
+        <label class="switch mod-row">
+          <input type="checkbox" id="modDisablePreEdit" />
+          <span><b>Disable Pre-Edit</b><small>Skip the pre-edit selection step.</small></span>
+        </label>
+
+        <button id="modsSave" class="btn primary full">Save mods</button>
+      </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+    <script src="seasons.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

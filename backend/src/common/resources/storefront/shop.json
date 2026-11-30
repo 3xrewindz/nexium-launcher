@@ -1,0 +1,226 @@
+{
+  "expiration": "2024-01-10T00:00:00.000Z",
+  "cacheExpire": "2024-01-10T00:00:00.000Z",
+  "catalogItems": {
+    "BRWeeklyStorefront": [
+      {
+        "section": "Daily",
+        "id": "wl7pm4axf9b",
+        "item": "AthenaCharacter:CID_465_Athena_Commando_M_PuffyVest",
+        "name": "Gage",
+        "items": [],
+        "price": 800,
+        "rarity": "uncommon",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_CID_465_Athena_Commando_M_PuffyVest.DA_Featured_CID_465_Athena_Commando_M_PuffyVest",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Daily"
+          },
+          {
+            "key": "TileSize",
+            "value": "Small"
+          }
+        ]
+      },
+      {
+        "section": "Daily",
+        "id": "1xof8t0l1us",
+        "item": "AthenaPickaxe:Pickaxe_ID_108_PumpkinSlice",
+        "name": "Carver",
+        "items": [],
+        "price": 800,
+        "rarity": "rare",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_Pickaxe_ID_108_PumpkinSlice.DA_Featured_Pickaxe_ID_108_PumpkinSlice",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Daily"
+          },
+          {
+            "key": "TileSize",
+            "value": "Small"
+          }
+        ]
+      },
+      {
+        "section": "Daily",
+        "id": "b4k7obt6aks",
+        "item": "AthenaCharacter:CID_331_Athena_Commando_M_Taxi",
+        "name": "Cabbie",
+        "items": [],
+        "price": 800,
+        "rarity": "uncommon",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_CID_331_Athena_Commando_M_Taxi.DA_Featured_CID_331_Athena_Commando_M_Taxi",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Daily"
+          },
+          {
+            "key": "TileSize",
+            "value": "Small"
+          }
+        ]
+      },
+      {
+        "section": "Daily",
+        "id": "k5a2s3b05mq",
+        "item": "AthenaCharacter:CID_310_Athena_Commando_F_StreetGoth",
+        "name": "Lace",
+        "items": [
+          {
+            "item": "AthenaBackpack:BID_190_StreetGothFemale",
+            "name": "Stitches"
+          }
+        ],
+        "price": 1500,
+        "rarity": "epic",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_CID_310_Athena_Commando_F_StreetGoth.DA_Featured_CID_310_Athena_Commando_F_StreetGoth",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Daily"
+          },
+          {
+            "key": "TileSize",
+            "value": "Small"
+          }
+        ]
+      },
+      {
+        "section": "Daily",
+        "id": "drcrbel290e",
+        "item": "AthenaDance:EID_Intensity",
+        "name": "Intensity",
+        "items": [],
+        "price": 800,
+        "rarity": "epic",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_EID_Intensity.DA_Featured_EID_Intensity",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Daily"
+          },
+          {
+            "key": "TileSize",
+            "value": "Small"
+          }
+        ]
+      }
+    ],
+    "BRDailyStorefront": [
+      {
+        "section": "Daily",
+        "id": "7ohqcs3elts",
+        "item": "AthenaPickaxe:Pickaxe_ID_082_SushiChef",
+        "name": "Filet Axe",
+        "items": [],
+        "price": 800,
+        "rarity": "rare",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_Pickaxe_ID_082_SushiChef.DA_Featured_Pickaxe_ID_082_SushiChef",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Daily"
+          },
+          {
+            "key": "TileSize",
+            "value": "Small"
+          }
+        ]
+      },
+      {
+        "section": "Daily",
+        "id": "54u95gyd24g",
+        "item": "AthenaDance:EID_TapShuffle",
+        "name": "Hootenanny",
+        "items": [],
+        "price": 500,
+        "rarity": "rare",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_EID_TapShuffle.DA_Featured_EID_TapShuffle",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Daily"
+          },
+          {
+            "key": "TileSize",
+            "value": "Small"
+          }
+        ]
+      },
+      {
+        "section": "Daily",
+        "id": "bdfiwsbmbyu",
+        "item": "AthenaDance:EID_RockGuitar",
+        "name": "Rock Out",
+        "items": [],
+        "price": 800,
+        "rarity": "epic",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_EID_RockGuitar.DA_Featured_EID_RockGuitar",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Featured"
+          },
+          {
+            "key": "TileSize",
+            "value": "Normal"
+          }
+        ]
+      },
+      {
+        "section": "Daily",
+        "id": "c9ontk3pkxc",
+        "item": "AthenaGlider:Glider_ID_111_MilitaryFashion",
+        "name": "Diverge",
+        "items": [],
+        "price": 800,
+        "rarity": "rare",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_Glider_ID_111_MilitaryFashion.DA_Featured_Glider_ID_111_MilitaryFashion",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Daily"
+          },
+          {
+            "key": "TileSize",
+            "value": "Small"
+          }
+        ]
+      },
+      {
+        "section": "Daily",
+        "id": "6c73run06rh",
+        "item": "AthenaGlider:Glider_ID_020_Fighter",
+        "name": "Fighter Kite",
+        "items": [],
+        "price": 500,
+        "rarity": "uncommon",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_Glider_ID_020_Fighter.DA_Featured_Glider_ID_020_Fighter",
+        "metaInfo": [
+          {
+            "key": "SectionId",
+            "value": "Daily"
+          },
+          {
+            "key": "TileSize",
+            "value": "Small"
+          }
+        ]
+      },
+      {
+        "section": "Daily",
+        "id": "m8l4ytzsn8",
+        "item": "AthenaGlider:Glider_ID_016_Tactical",
+        "name": "Carbon",
+        "items": [],
+        "price": 500,
+        "rarity": "uncommon",
+        "displayAssetPath": "/Game/Catalog/DisplayAssets/DA_Featured_Glider_ID_016_Tactical.DA_Featured_Glider_ID_016_Tactical",
+        "metaInfo": []
+      }
+    ]
+  }
+}

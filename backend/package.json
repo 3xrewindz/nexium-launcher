@@ -1,0 +1,63 @@
+{
+  "name": "ogfn-backend",
+  "version": "1.0.0",
+  "description": "Nexium backend: Fortnite 12.50 Chapter 2 Season 2 game services plus the Nexium platform API, on PostgreSQL.",
+  "main": "dist/index.js",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc && npm run copy-files",
+    "copy-files": "copyfiles -u 1 \"src/**/*.{json,ini,html,css,blurl}\" dist",
+    "start": "node dist/index.js",
+    "dev": "nodemon --config nodemon.json src/index.ts",
+    "migrate": "node dist/db/migrate.js",
+    "create-admin": "node dist/platform/cli.js create-admin",
+    "rotate-season": "node dist/platform/cli.js rotate-season",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.44",
+    "@ogfn/arena": "file:../arena",
+    "axios": "^1.6.2",
+    "bcryptjs": "^2.4.3",
+    "chalk": "^4.1.2",
+    "cookie-parser": "^1.4.6",
+    "cors": "^2.8.5",
+    "discord.js": "^14.14.1",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "helmet": "^7.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "lodash": "^4.17.21",
+    "luxon": "^3.4.4",
+    "node-cache": "^5.1.2",
+    "node-cron": "^3.0.3",
+    "pg": "^8.13.1",
+    "uuid": "^9.0.1",
+    "winston": "^3.11.0",
+    "ws": "^8.14.2",
+    "xml-parser": "^1.2.1",
+    "xmlbuilder": "^15.1.1"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cookie-parser": "^1.4.6",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.5",
+    "@types/lodash": "^4.14.202",
+    "@types/luxon": "^3.3.7",
+    "@types/node": "^22.10.1",
+    "@types/pg": "^8.11.10",
+    "@types/uuid": "^9.0.7",
+    "@types/ws": "^8.5.10",
+    "@types/xml-parser": "^1.2.30",
+    "copyfiles": "^2.4.1",
+    "nodemon": "^3.0.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.6.3"
+  }
+}

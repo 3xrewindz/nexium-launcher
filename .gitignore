@@ -1,0 +1,56 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.env
+!config/.env.example
+backend/config/.env
+backend/config/.dev.env
+
+# Dependencies and build output
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+launcher/release/
+launcher/release-new/
+launcher/build/runtime/
+out/
+*.tsbuildinfo
+
+# Launcher build resources are source, not generated output.
+!launcher/build/
+!launcher/build/icon.png
+!launcher/build/icon.ico
+!launcher/build/afterPack.js
+!launcher/build/make-ico.js
+!launcher/build/prepare-runtime.js
+
+# Logs and local data
+logs/
+**/logs/
+*.log
+.pgdata/
+pg-run.log
+pg-init.log
+pgstart.out
+start-pg.bat
+backups/
+deployment/backups/
+
+# Game builds and archives (never distributed)
+++Fortnite*/
+10.40.2-CL-9380822/
+10.40.2-CL-9380822.7z
+*.zip
+*.rar
+*.7z
+Astral-Launcher-main/
+Sirius-main/
+Syndicate-Source-Code-main/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

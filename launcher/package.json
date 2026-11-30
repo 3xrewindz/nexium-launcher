@@ -1,0 +1,106 @@
+{
+  "name": "nexium",
+  "version": "1.0.0",
+  "description": "Nexium desktop launcher with its local PostgreSQL backend.",
+  "main": "main.js",
+  "author": "Nexium",
+  "productName": "Nexium",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "prepare:runtime": "node build/prepare-runtime.js",
+    "dist": "npm run prepare:runtime && electron-builder --win nsis",
+    "dist:dir": "npm run prepare:runtime && electron-builder --win dir"
+  },
+  "dependencies": {
+    "discord-rpc": "^4.0.1"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8",
+    "rcedit": "^5.0.2"
+  },
+  "build": {
+    "appId": "com.nexium.launcher",
+    "productName": "Nexium",
+    "copyright": "Nexium. Not affiliated with Epic Games.",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "ogfn-core.js",
+      "local-services.js",
+      "token-store.js",
+      "build-detect.js",
+      "process-utils.js",
+      "discord-presence.js",
+      "discord-bot-host.js",
+      "net-setup.js",
+      "launch-game.js",
+      "launch-profiles.js",
+      "auth-launch.js",
+      "auto-update.js",
+      "libcurl-ssl.js",
+      "gameserver-host.js",
+      "dll-inject.js",
+      "spawn-with-parent.js",
+      "eac-eos-shim.js",
+      "custom-paks.js",
+      "renderer/**/*",
+      "resources/gameserver/**/*",
+      "build/icon.png",
+      "LICENSE"
+    ],
+    "extraResources": [
+      {
+        "from": "build/runtime/backend",
+        "to": "backend"
+      },
+      {
+        "from": "build/runtime/database",
+        "to": "database"
+      },
+      {
+        "from": "build/runtime/pgsql",
+        "to": "pgsql"
+      },
+      {
+        "from": "resources/redirect",
+        "to": "redirect"
+      }
+    ],
+    "asar": false,
+    "afterPack": "./build/afterPack.js",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Nexium-Setup-${version}.${ext}",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nexium",
+      "runAfterFinish": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": null
+  }
+}
