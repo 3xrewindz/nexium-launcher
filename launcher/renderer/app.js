@@ -99,7 +99,14 @@ async function signInWithDiscord() {
       email: currentUser.email || "",
       tosAccepted: true,
     });
-    toast(`Signed in as ${currentUser.displayName || currentUser.username}`);
+    if (result.offline) {
+      toast(
+        `Signed in as ${currentUser.displayName || currentUser.username}. Game services are offline — Play will retry them.`,
+        "info"
+      );
+    } else {
+      toast(`Signed in as ${currentUser.displayName || currentUser.username}`);
+    }
     showLauncher();
   } catch (error) {
     errorEl.textContent = authErrorMessage(error);

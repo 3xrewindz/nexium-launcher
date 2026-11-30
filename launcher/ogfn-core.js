@@ -57,6 +57,10 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
   let accessToken = null;
   let refreshToken = null;
   let user = null;
+  // "remote" means the current access token came from the game backend.
+  // "platform" means only the website session is available because the game
+  // backend is unreachable; account and locker calls can still use it.
+  let sessionMode = "remote";
   let gameProcess = null;
   let gamePid = null;
   let gameStartedAt = null;
@@ -260,6 +264,12 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
     return jsonRequest(`${platformBase()}${pathname}`, { timeout: 30000, ...options });
   }
 
+  function sessionRequest(pathname, options = {}) {
+    return sessionMode === "platform"
+      ? platformRequest(pathname, options)
+      : request(pathname, options);
+  }
+
   function applySession(data, persist = true) {
     accessToken = data.accessToken || null;
     refreshToken = data.refreshToken || refreshToken || null;
@@ -288,32 +298,75 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
   async function refreshInternal(persist) {
     const saved = refreshToken || tokens.load();
     if (!saved) throw new Error("No saved session");
-    try {
-      const data = await request("/api/v1/auth/refresh", {
-        method: "POST",
-        body: { refreshToken: saved },
-      });
-      return applySession(data, persist);
-    } catch (error) {
-      accessToken = null;
-      // A network outage or a VPS restart must not destroy a valid saved
-      // session. Only an explicit rejection means the account session is gone.
-      if (error.status === 401 || error.status === 403) {
-        refreshToken = null;
-        user = null;
-        tokens.clear();
+    // The VPS and website share the same Neon session row, so either can rotate
+    // the token. Prefer the game backend, but fall back to the website when the
+    // VPS is down so a valid account is never turned into a login error.
+    const order = sessionMode === "platform" ? ["platform", "remote"] : ["remote", "platform"];
+    let authError = null;
+    let networkError = null;
+    for (const base of order) {
+      try {
+        const data =
+          base === "platform"
+            ? await platformRequest("/api/v1/auth/refresh", {
+                method: "POST",
+                body: { refreshToken: saved },
+              })
+            : await request("/api/v1/auth/refresh", {
+                method: "POST",
+                body: { refreshToken: saved },
+                timeout: 6000,
+              });
+        sessionMode = base;
+        return applySession(data, persist);
+      } catch (error) {
+        if (error.status === 401 || error.status === 403) authError = error;
+        else networkError = error;
       }
-      throw error;
     }
+    accessToken = null;
+    // Only clear a saved session when both services explicitly rejected it.
+    // A network outage must leave the token in place for the next attempt.
+    if (!networkError && authError) {
+      refreshToken = null;
+      user = null;
+      tokens.clear();
+    }
+    throw networkError || authError;
+  }
+
+  /** Gets a game-backend access token even if the current token came from the website. */
+  async function refreshRemote(persist = true) {
+    if (refreshPromise) await refreshPromise.catch(() => undefined);
+    const saved = refreshToken || tokens.load();
+    if (!saved) throw new Error("Sign in before launching Fortnite.");
+    const data = await request("/api/v1/auth/refresh", {
+      method: "POST",
+      body: { refreshToken: saved },
+      timeout: 8000,
+    });
+    sessionMode = "remote";
+    return applySession(data, persist);
   }
 
   async function authed(pathname, options = {}) {
     if (!accessToken) await refresh();
     try {
-      return await request(pathname, { ...options, token: accessToken });
+      return await sessionRequest(pathname, { ...options, token: accessToken });
     } catch (error) {
       if (error.status !== 401) throw error;
       await refresh();
+      return sessionRequest(pathname, { ...options, token: accessToken });
+    }
+  }
+
+  async function remoteAuthed(pathname, options = {}) {
+    if (sessionMode !== "remote" || !accessToken) await refreshRemote();
+    try {
+      return await request(pathname, { ...options, token: accessToken });
+    } catch (error) {
+      if (error.status !== 401) throw error;
+      await refreshRemote();
       return request(pathname, { ...options, token: accessToken });
     }
   }
@@ -328,6 +381,7 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
       ports: local?.ports || { ...DEFAULT_PORTS },
       paths: local?.paths || null,
       apiBase: apiBase(),
+      sessionMode,
       user,
       gameRunning: Boolean(gameProcess) || Boolean(gamePid),
       gameStartedAt,
@@ -517,14 +571,10 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
    * launcher polls with an in-memory one-time secret. The resulting platform
    * refresh token is immediately exchanged on the VPS, which shares Neon with
    * the website, so the game account is the same account. No token is put in
-   * a URL, command line or log.\n+   */
+   * a URL, command line or log.
+   */
   async function discordSignIn() {
     const gameBase = remoteGameBase();
-    if (!gameBase) {
-      throw new Error(
-        "Discord sign-in is available for the Nexium game services, but no VPS game backend is configured in this launcher."
-      );
-    }
     if (!shell) throw new Error("This build cannot open a browser window.");
 
     const started = await platformRequest("/api/v1/auth/launcher/start", {
@@ -562,22 +612,34 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
       throw new Error("Discord sign-in timed out. Start again from Nexium.");
     }
 
-    // Exchange the website-issued session for a VPS session. The VPS and
-    // website share Neon, so this resolves the same user and account id while
-    // giving the game services a token signed by the game backend.
-    let data;
-    try {
-      data = await request("/api/v1/auth/refresh", {
-        method: "POST",
-        body: { refreshToken: handoff.refreshToken },
-      });
-    } catch (error) {
-      throw new Error(
-        `Discord sign-in succeeded, but the Nexium game services at ${gameBase} could not complete the session: ${error.message}`
-      );
+    // Exchange the website-issued session for a VPS session when the backend is
+    // reachable. If it is not, keep the valid website session so the account
+    // still signs in; Play will request a VPS token again when services return.
+    if (gameBase) {
+      try {
+        const data = await request("/api/v1/auth/refresh", {
+          method: "POST",
+          body: { refreshToken: handoff.refreshToken },
+          timeout: 8000,
+        });
+        sessionMode = "remote";
+        const account = applySession(data, true);
+        return { ok: true, user: account, created: Boolean(handoff.created) };
+      } catch (error) {
+        log(`game services did not accept the new session: ${error.message}`);
+      }
     }
-    const account = applySession(data, true);
-    return { ok: true, user: account, created: Boolean(handoff.created) };
+    sessionMode = "platform";
+    const account = applySession(handoff, true);
+    return {
+      ok: true,
+      user: account,
+      created: Boolean(handoff.created),
+      offline: true,
+      reason: gameBase
+        ? `Game services at ${gameBase} are offline. You can sign in, but Play needs them back online.`
+        : "No game backend is configured. You can sign in, but Play needs one.",
+    };
   }
 
   /** The account's owned cosmetics, read through the platform session. */
@@ -588,7 +650,7 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
 
   async function logout() {
     try {
-      if (accessToken) await request("/api/v1/auth/logout", { method: "POST", token: accessToken, body: {} });
+      if (accessToken) await sessionRequest("/api/v1/auth/logout", { method: "POST", token: accessToken, body: {} });
     } catch {
       // local logout still clears the launcher session
     }
@@ -822,7 +884,7 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
     }
     stopMatchHost();
 
-    const exchange = await authed("/api/v1/launcher/exchange", { method: "POST", body: {} });
+    const exchange = await remoteAuthed("/api/v1/launcher/exchange", { method: "POST", body: {} });
     if (!exchange?.exchangeCode) {
       return { ok: false, reason: "The backend did not issue an exchange code for the match host." };
     }
@@ -960,7 +1022,7 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
       validation = { ...describeBuild(generic), reason: null };
     }
 
-    const exchange = await authed("/api/v1/launcher/exchange", { method: "POST", body: {} });
+    const exchange = await remoteAuthed("/api/v1/launcher/exchange", { method: "POST", body: {} });
     if (!exchange?.exchangeCode) throw new Error("The local backend did not issue an exchange code.");
 
     const redirect = redirectRuntime();
@@ -1055,7 +1117,9 @@ function createOgrnCore({ app, ipcMain, dialog, safeStorage, shell, getWindow, g
     ipcMain.handle("ogfn:services", () => stack?.snapshot() || null);
     ipcMain.handle("ogfn:logs", (_event, lines) => stack?.logs(lines) || {});
     ipcMain.handle("ogfn:auth:status", async () => {
-      await ensureStack();
+      // Do not make account restore depend on the game backend. The website
+      // session is enough to show the account and owned cosmetics; launch will
+      // still fail clearly if the game services are offline.
       if (!user && tokens.load()) {
         try {
           await refresh();
